@@ -1,23 +1,23 @@
 # Implementation handoff
 
-Current state: planning only. No application code, dependencies, migrations, tests or deployed resources yet. Start with [milestone 1](prompts/01.md). Run one prompt at a time.
+Current state is milestone 1 complete. The account app and Gate 1 pass against local Supabase. The next assignment is [milestone 2](prompts/02.md), when authorized. Run one prompt at a time.
 
 | Milestone | Deliverable | Entry condition |
 |---|---|---|
-| [1](prompts/01.md) | Accounts and app shell | Ready to scaffold |
-| [2](prompts/02.md) | Private rooms and test adapter | Gate 1 passes |
+| [1](prompts/01.md) | Accounts and app shell | Complete |
+| [2](prompts/02.md) | Private rooms and test adapter | Gate 1 passed |
 | [3](prompts/03.md) | Realtime and reconnect | Gates 1–2 pass |
 | [4](prompts/04.md) | Night of the Ninja reducer and projections | Gates 1–3 pass |
 | [5](prompts/05.md) | Private game integration | Gate 4 passes |
 | [6](prompts/06.md) | Results UI and release checks | Gate 5 passes |
 
-Use [engine contract](docs/game.md), [private views](docs/visibility.md) and [scenario suite](docs/scenarios.md) as one specification. Preview can use the documented provisional manifest and V1 decisions. Before release verify Ninja multiplicities and Honor counts or record acceptance of the defaults. Review the permanent exit and ambiguous card rulings. No automated tests have run against implementation code yet.
+Use [engine contract](docs/game.md), [private views](docs/visibility.md) and [scenario suite](docs/scenarios.md) as one specification. Preview can use the documented provisional manifest and V1 decisions. Before release verify Ninja multiplicities and Honor counts or record acceptance of the defaults. Review the permanent exit and ambiguous card rulings. Engine, room and multiplayer tests remain scheduled for later milestones.
 
 ## Testing obligations
 
 Follow the [review checklist](docs/review-checkpoints.md). The implementing model runs [8,000 engine simulations](docs/simulation-testing.md) and [six complete browser matches](docs/browser-playthroughs.md), including a rematch, reconnects and an 11-player table. These are planned checks. No game has been built or played yet.
 
-## First session
+## Initial setup plan
 
 1. Read AGENTS.md, README.md and docs. Check git status and preserve the planning files. Verify node, pnpm and Docker with node --version, pnpm --version and docker info. Docker must be running for local Supabase integration tests.
 2. Scaffold without replacing this Git repository. Add the Supabase CLI as a pinned development dependency. After scaffolding use pnpm exec supabase init once, then pnpm exec supabase start. Keep generated secrets local. Apply migrations to the local instance only. Never reset a linked database.
@@ -27,3 +27,32 @@ Follow the [review checklist](docs/review-checkpoints.md). The implementing mode
 ## Progress log
 
 Append a dated entry after each session with the milestone, changed paths, commands and actual results, pending device checks, unresolved scope decisions and next prompt. Update the current state above.
+
+
+### 2026-12-19 · Milestone 1
+
+Implemented against the specifications at `e6da6ce`. Gate 1 passed on the milestone 1 code in this commit. Local setup is in [README.md](README.md). No hosted changes or purchases.
+
+- **App** — `src/app`, `src/components`, `src/lib`, `src/proxy.ts` and `public/art` contain the portrait account shell, landing, login, signup, avatar editing, twelve original mask illustrations and original rooftop art. The app uses the working title Moonlit Table. A strictly validated `/join/CODE` hands off through sign-in or registration and keeps the invite URL after authentication. Room creation, join-by-code entry, membership and the full invite page belong to milestone 2.
+- **Identity** — `src/server/auth`, `src/server/db.ts`, `src/app/api` and `supabase` add provider-mediated registration, verified cookie sessions, no-store profile endpoints, strict same-origin JSON writes, private schema grants and persistent rate limits. Profile creation and Auth creation commit together. Avatar writes compare the expected session identity to the authenticated actor before updating. Cookie namespaces keep older refresh responses from replacing newer credentials.
+- **Tooling** — `package.json`, `pnpm-lock.yaml`, the root configs, `.env.example`, `.gitignore` and `tests` add pinned dependencies, local setup and the Gate 1 verification suite. Existing product, rules, privacy and implementation specs are preserved.
+
+#### Actual checks
+
+The implementing model ran the checks and reviewed the diff, schema grants, auth boundaries, response caching, stale-session races and built client output. This was self-review. Environment was macOS with Node 22.18.0, pnpm 10.22.0, Docker 28.3.3 and local Supabase CLI 2.75.0. Browser checks used headless Google Chrome 158.0.8127.108 via Playwright with 320×568, 390×844 and 430×932 portrait viewports.
+
+| Command or case | Outcome |
+|---|---|
+| `pnpm exec supabase init` and `pnpm exec supabase start` | Exit 0. Initial migration applied to the local stack. |
+| `pnpm exec supabase db reset --local` | Exit 0. Reapplied the corrected profile trigger on the disposable database. Reprovisioned the local app role password. |
+| `pnpm exec supabase stop` and `pnpm exec supabase start` | Exit 0. Restarted local Auth with direct signup disabled and password login enabled. |
+| `pnpm lint` and `pnpm typecheck` | Exit 0. |
+| `pnpm test` | Exit 0. 21 passed, 0 failed. |
+| `pnpm build` | Exit 0. Production build succeeded. |
+| `pnpm test:e2e` | Exit 0. 7 passed, 0 failed, 0 skipped. Validated case-insensitive signup, invalid inputs, generic login failure, same-origin protection, provider signup denial, ordinary-role database grants, atomic throttling, invite continuity, avatar persistence, session refresh and browser-output credential scan. |
+| P5 | Passed within the Chrome suite. Checked separate browser contexts, shared tabs, logout, Back, reload, focus revalidation while a request was paused, client storage and absence of private profile data from HTML and RSC payloads. Also checked a late refresh cookie after switching accounts and after logout. |
+| Local visual review | Inspected landing at 390×844 and signup at 320×568 captured from the production app in Chrome. Neither overflowed horizontally or raised unhandled page errors. |
+
+Initial lint rejected the home anchor. Changed it to the framework link and lint passed. The first Playwright run exited 1 with 2/7 passing. Four tests stopped on registration because the insert trigger ran before Auth saved admin metadata, and the invite UI test timed out on an avatar locator that included decorative characters. Deferred the trigger within the same transaction and targeted the visible avatar label. The second run exited 1 with 2/7 passing because the local email provider flag also disabled password login. Enabled the local email/password provider while keeping global signup disabled, restarted the stack and verified direct signup was still blocked. The next run passed 7/7. Self-review then identified a late refresh response race. Isolated each login's cookie namespace, added the stale-cookie regression check and reran lint, typecheck, unit tests, production build and all seven browser checks successfully.
+
+Physical iOS Safari and Android Chrome checks remain pending. Hosted Auth address acceptance, HTTPS cookie behavior and real-phone invite delivery remain pending an authorized environment. Gates 2–6, the 8,000 simulations and the six full browser playthroughs are future milestones. There are no outstanding Gate 1 automated failures or scope decisions.

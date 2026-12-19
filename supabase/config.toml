@@ -1,0 +1,20 @@
+project_id = "NightOfTheNinjasWeb"
+
+[api]
+schemas = ["public", "graphql_public"]
+
+[db]
+major_version = 17
+
+[db.seed]
+enabled = false
+
+[auth]
+site_url = "http://127.0.0.1:3000"
+enable_signup = false
+enable_anonymous_sign_ins = false
+minimum_password_length = 12
+
+[auth.email]
+# This CLI flag enables email/password login. Global signup remains disabled.
+enable_signup = true

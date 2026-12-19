@@ -1,10 +1,30 @@
 # night-of-the-ninja-web
 
-Planning only • Next.js on Vercel • 4–11 friends • phone portrait • external voice call
+Next.js App Router • 4–11 friends • phone portrait • external voice call
 
-Planning only. The target is a 4–11 player mobile adaptation of Night of the Ninja for private groups. No application code, publisher files or deployment. The rules specification identifies inferred quantities and proposed digital rulings separately from publisher instructions.
+This repository contains the project specifications and the local Moonlit Table account app. The rules specification identifies inferred quantities and proposed digital rulings separately from publisher instructions.
 
 **Start here:** [Current handoff and prerequisites](HANDOFF.md) · [Physical game references and inventory](docs/references.md)
+
+## Run locally
+
+Use Node 22.18 or newer, pnpm 10.22, Docker and a PostgreSQL client (`psql`).
+
+1. Run `pnpm install --frozen-lockfile`, then `pnpm exec supabase start` with Docker running. The local stack applies the checked-in migration on first start. For an existing local stack, run `pnpm exec supabase migration up --local`.
+2. Run `pnpm exec supabase status` to find the local API URL, publishable key and secret key. Copy `.env.example` to `.env.local` and fill in those three values. Keep the default loopback app origin. Generate a random value of at least 32 characters for `AUTH_RATE_LIMIT_KEY`.
+3. Open `psql --host 127.0.0.1 --port 54322 --username postgres --dbname postgres` using the **local** database password printed by the CLI. At the prompt run `\password night_app` to set a unique local app-role password. Use that role and its URL-encoded password in `DATABASE_URL`.
+4. Run `pnpm dev --hostname 127.0.0.1` and open [the local app](http://127.0.0.1:3000). Use synthetic accounts. Sign-up uses usernames and passwords only. The profile screen lets you change the avatar you picked during sign-up.
+5. Stop the dev server before running the browser suite. Run the commands below with Google Chrome installed and the local stack still running. The browser runner starts and stops the production Next.js server on port 3000.
+
+```sh
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm test:e2e
+```
+
+For a clean test database, run `pnpm exec supabase db reset --local` on the disposable local stack and repeat the app-role password setup if needed. The reset deletes local test data. Keep Supabase keys, database passwords and browser output in ignored local files.
 
 ## Testing obligations
 
