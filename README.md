@@ -4,6 +4,8 @@ Planning only • Next.js on Vercel • 4–11 friends • phone portrait • ex
 
 **Scope decision for the owner.** The requested title is the repository name. This is an independent platform plan. The playable example, **Lantern Run**, is a proposed original game about competing couriers. It has different objectives, actions, information and scoring from the published game. Treat it as optional. Build milestones 1–3 independently and confirm the game choice before milestone 4. No app, deployment, publisher assets or infrastructure are included.
 
+**Start here:** [Current handoff and prerequisites](HANDOFF.md) · [Physical game references and inventory](docs/references.md)
+
 ## Reading order
 
 1. [Product and phone flows](docs/product.md) covers the group experience and room lifecycle.

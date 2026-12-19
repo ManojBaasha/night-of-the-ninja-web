@@ -13,11 +13,11 @@ Use UUID keys, timestamptz, foreign keys, explicit status checks and indexes for
 | Table | Columns and constraints |
 |---|---|
 | profiles | user_id PK references auth.users, username, name_key unique, avatar_id, created_at |
-| rooms | id PK, code unique, host_id nullable, status lobby/playing/results/closed, revision bigint, match_id nullable, topic random UUID, last_signal_at, created_at |
+| rooms | id PK, code unique, host_id nullable, status lobby/playing/results/closed, revision bigint, roster_epoch bigint, both start at zero, match_id nullable, topic random UUID, last_signal_at, created_at |
 | members | room_id + user_id PK, joined_at, ready, last_seen, connected, active. Partial unique user_id where active. One live room per account. |
 | matches | id PK, room_id, rules_version, status live/completed/void, step_id, state jsonb private, started_at, ended_at. Unique live match per room. |
 | seats | match_id + user_id PK, unique match_id + seat_no, retired, retired_at. Immutable order. |
-| votes | room_id, target_id, voter_id, kind, roster_epoch. Unique per target/voter/kind/epoch. Increment rooms.roster_epoch on membership and connectivity changes. |
+| votes | room_id, target_id (use room_id for ABANDON so never null), voter_id, kind, roster_epoch. Unique per target/voter/kind/epoch. Increment rooms.roster_epoch on membership and connectivity changes. |
 | receipts | user_id + request_id PK, payload_hash, room_id, applied_revision, created_at. Never store a private response. |
 | results | match_id + user_id PK, points, place, won, forfeited, rounds, survived, eliminations, finished_at. Index user_id + finished_at. |
 | rate_limits | hashed bucket key + window PK, count, expires_at. Purge expired rows. |
@@ -27,11 +27,15 @@ Derive stats from completed results at this scale. Count games, wins, win percen
 ## Routes and consistency
 
 - POST /api/auth/{register,login,logout}, GET /api/me, PATCH /api/me/avatar, GET /api/leaderboard and GET /api/me/history. Avatar changes apply outside matches.
-- POST /api/rooms and POST /api/rooms/join with code. Return room ID and projected view. Existing membership in that room resumes even when full. Reject unknown, closed, playing, results, full or other active membership as applicable.
-- GET /api/rooms/[id] returns revision, topic, status, roster, hostId, selfId, matchId, stepId, publicBoard, privateSelf and legalActions. Explicit allowlist on every nested object. Never spread stored state. POST heartbeat returns revision, connection status and topic for active members only.
+- POST /api/rooms creates a room. POST /api/rooms/join also requires code. Both require requestId and issuedAt. Serialize on the actor profile row before checking the receipt for create/join. Return room ID and projected view. Existing membership in that room resumes even when full. Reject unknown, closed, playing, results, full or other active membership as applicable.
+- GET /api/rooms/[id] returns revision, rosterEpoch, topic, status, roster, hostId, selfId, matchId, stepId, publicBoard, privateSelf and legalActions. Explicit allowlist on every nested object. Never spread stored state. POST /api/rooms/[id]/heartbeat returns revision, connection status and topic for active members only.
 - POST /api/rooms/[id]/commands accepts requestId UUID, issuedAt, matchId or null, stepId or null, expectedRevision, rosterEpoch, kind and typed payload. Kinds READY(boolean), START, CHOOSE(choice), CONTINUE, LEAVE, FORFEIT, RETIRE_VOTE(targetId,yes), ABANDON_VOTE(yes), REOPEN. Infer actor from session. Host rights only for START and REOPEN. Validate every action including target, ownership and eligibility server-side.
-- In a transaction lock room then current match, recheck membership, reconcile disconnects, check receipt and validate state. Duplicate ID with identical payload returns acknowledgement and fresh authorized view if still seated. Changed payload conflicts. Serialize joins and enforce DB uniqueness across rooms. Require exact revision for structural commands. For simultaneous choices, recap confirmations, ready flags and votes allow older revision within unchanged step or roster epoch, one choice per seat per step. Reject future revisions. Persist choice, advance all completed steps, finalize results once, increment revision and write receipt atomically. Terminal exits return acknowledgement only. Roll back on failure. No database lock across network calls.
+- In a transaction lock room then current match, check the authenticated actor’s receipt, then recheck membership, reconcile disconnects and validate state. For a repeated successful exit after removal return only the acknowledgement. Duplicate ID with identical payload returns acknowledgement and fresh authorized view if still seated. Changed payload conflicts. Serialize joins and enforce DB uniqueness across rooms. Require exact revision for structural commands. For simultaneous choices, recap confirmations, ready flags and votes allow older revision only for matching matchId and stepId on gameplay, or matching rosterEpoch and room status on readiness and votes. Accept one choice per seat per step. Reject future revisions. Persist choice, advance all completed steps, finalize results once, increment revision and write receipt atomically. Terminal exits return acknowledgement only. Roll back on failure. No database lock across network calls.
 - Return 401 for expired identity, 403 for unavailable seat, 404 for unknown invite, 409 stale/full/locked, 422 illegal input, 429 throttled. Include safe machine code and retry hint. Refresh on conflict. Retry uncertain writes with same ID. Never replay a choice into another step.
+
+## Connectivity boundary
+
+Only a join or authenticated heartbeat renews last_seen. Heartbeats lock the room, renew the caller before evaluating other seats, then commit any connection changes and host succession. Return revision, rosterEpoch, connection status and topic. A timestamp refresh alone never increments revision or emits a signal. Measure both thresholds from last_seen. Disconnect at 60 seconds and allow retirement at 180 seconds total. Refresh the room view before voting. A returning player cancels outstanding votes on heartbeat. An already retired seat receives 403.
 
 ## Transport
 
