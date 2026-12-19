@@ -1,0 +1,5 @@
+# Implementation contract
+
+Read README.md and all docs before starting. Execute only the assigned milestone. Preserve these docs when scaffolding in the nonempty repository. Use pnpm, strict TypeScript, Next.js App Router, Node runtime for server handlers, Zod at boundaries, SQL migrations, Vitest and Playwright. Pin compatible releases in the lockfile. Keep rules pure and separate from transport and React. Never expose canonical state in props, logs, fixtures built into the client or realtime messages. Never put credentials or real player data in Git. Use local Supabase and synthetic accounts for tests. No production changes without an explicit deployment request.
+
+Each milestone ends with commands run, actual outcomes, pending manual checks, changed paths and remaining dependencies. Run lint, typecheck, relevant tests and production build. Fix regressions before proceeding. Record progress in HANDOFF.md. Never mark unrun tests passed. Stop on an unresolved scope decision and state exactly what needs deciding.
