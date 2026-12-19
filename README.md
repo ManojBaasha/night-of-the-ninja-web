@@ -6,6 +6,10 @@ Planning only. The target is a 4–11 player mobile adaptation of Night of the N
 
 **Start here:** [Current handoff and prerequisites](HANDOFF.md) · [Physical game references and inventory](docs/references.md)
 
+## Testing obligations
+
+Follow the [review checklist](docs/review-checkpoints.md). The implementing model runs [8,000 engine simulations](docs/simulation-testing.md) and [six complete browser matches](docs/browser-playthroughs.md), including a rematch, reconnects and an 11-player table. These are planned checks. No game has been built or played yet.
+
 ## Reading order
 
 1. [Product and phone flows](docs/product.md) covers the group experience and room lifecycle.
