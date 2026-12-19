@@ -41,10 +41,17 @@ export const roomCommandSchema = z.discriminatedUnion("kind", [
   commandEnvelope.extend({ kind: z.literal("READY"), payload: z.strictObject({ ready: z.boolean() }) }),
   commandEnvelope.extend({ kind: z.literal("START"), payload: emptyPayload }),
   commandEnvelope.extend({ kind: z.literal("LEAVE"), payload: emptyPayload }),
+  commandEnvelope.extend({ kind: z.literal("FORFEIT"), payload: emptyPayload }),
+  commandEnvelope.extend({
+    kind: z.literal("RETIRE_VOTE"), payload: z.strictObject({ targetId: z.uuid(), yes: z.boolean() }),
+  }),
+  commandEnvelope.extend({
+    kind: z.literal("ABANDON_VOTE"), payload: z.strictObject({ yes: z.boolean() }),
+  }),
 ]);
 
 export const roomStatusSchema = z.enum(["lobby", "playing", "results", "closed"]);
-const actionSchema = z.enum(["READY", "START", "LEAVE"]);
+const actionSchema = z.enum(["READY", "START", "LEAVE", "FORFEIT", "RETIRE_VOTE", "ABANDON_VOTE"]);
 const startBlockSchema = z.enum(["TOO_FEW", "OFFLINE", "UNREADY", "START_UNAVAILABLE"]);
 
 export const roomViewSchema = z.strictObject({
@@ -67,6 +74,11 @@ export const roomViewSchema = z.strictObject({
   publicBoard: z.strictObject({
     code: inviteCodeSchema,
     startBlock: startBlockSchema.nullable(),
+    departureVote: z.strictObject({
+      kind: z.enum(["RETIRE_VOTE", "ABANDON_VOTE"]),
+      targets: z.array(z.uuid()),
+      votedFor: z.array(z.uuid()),
+    }).nullable(),
   }),
   privateSelf: z.null(),
   legalActions: z.array(actionSchema),
@@ -85,3 +97,26 @@ export type RoomAck = z.infer<typeof roomAckSchema>;
 export type RoomCommand = z.infer<typeof roomCommandSchema>;
 export type CreateRoom = z.infer<typeof createRoomSchema>;
 export type JoinRoom = z.infer<typeof joinRoomSchema>;
+
+export const roomHeartbeatInterval = 15_000;
+export const roomSignalEvent = "revision";
+export const roomSignalSchema = z.strictObject({ revision });
+export const roomTopic = (topic: string) => `room:${topic}`;
+
+export const roomHeartbeatSchema = roomSignalSchema.extend({
+  rosterEpoch: revision,
+  topic: z.uuid(),
+  connected: z.boolean(),
+  selfId: z.uuid(),
+  sessionId: z.uuid(),
+});
+
+export const roomRealtimeSchema = z.strictObject({
+  selfId: z.uuid(),
+  sessionId: z.uuid(),
+  topic: z.uuid(),
+  url: z.url(),
+  publishableKey: z.string().min(1),
+  accessToken: z.string().min(1),
+  validForMs: z.number().int().positive(),
+});

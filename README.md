@@ -13,7 +13,7 @@ Use Node 22.18 or newer, pnpm 10.22, Docker and a PostgreSQL client (`psql`).
 1. Run `pnpm install --frozen-lockfile`, then `pnpm exec supabase start` with Docker running. The local stack applies the checked-in migration on first start. For an existing local stack, run `pnpm exec supabase migration up --local`.
 2. Run `pnpm exec supabase status` to find the local API URL, publishable key and secret key. Copy `.env.example` to `.env.local` and fill in those three values. Keep the default loopback app origin. Generate a random value of at least 32 characters for `AUTH_RATE_LIMIT_KEY`.
 3. Open `psql --host 127.0.0.1 --port 54322 --username postgres --dbname postgres` using the **local** database password printed by the CLI. At the prompt run `\password night_app` to set a unique local app-role password. Use that role and its URL-encoded password in `DATABASE_URL`.
-4. Run `pnpm dev --hostname 127.0.0.1` and open [the local app](http://127.0.0.1:3000). Use synthetic accounts. Sign-up uses usernames and passwords only. The profile screen lets you change the avatar you picked during sign-up. Create a room from Home and share its invite link or six-character code. Use Refresh lobby after someone joins or changes readiness.
+4. Configure [private-only Realtime](#local-private-realtime). Run `pnpm dev --hostname 127.0.0.1` and open [the local app](http://127.0.0.1:3000). Use synthetic accounts. Sign-up uses usernames and passwords only. The profile screen lets you change the avatar you picked during sign-up. Create a room from Home and share its invite link or six-character code. The lobby updates automatically as friends join and get ready.
 5. Stop the dev server before running the browser suite. Run the commands below with Google Chrome installed and the local stack still running. The browser runner starts and stops the production Next.js server on port 3000.
 
 ```sh
@@ -25,7 +25,27 @@ pnpm build
 pnpm test:e2e
 ```
 
-For a clean test database, run `pnpm exec supabase db reset --local` on the disposable local stack and repeat the app-role password setup if needed. The reset deletes local test data. The room integration suite uses synthetic identities, deterministic seat shuffling and an explicit offline fixture. Match Start in the built app stays disabled pending the game integration. Keep Supabase keys, database passwords and browser output in ignored local files.
+For a clean test database, run `pnpm exec supabase db reset --local` on the disposable local stack and repeat the app-role password setup if needed. The reset deletes local test data. The room integration suite uses synthetic identities, deterministic seat shuffling, a controlled clock and a test-only match adapter. Match Start in the built app stays disabled pending the game integration. Keep Supabase keys, database passwords and browser output in ignored local files.
+
+### Local private Realtime
+
+The local CLI image seeds the `realtime-dev` tenant with public access allowed. Enable private-only access through the local container’s management endpoint. Repeat this step after restarting or resetting the local stack. The command passes the local management credential through standard input without printing it or writing it to disk. For a future authorized hosted setup, turn off **Allow public access** in the Supabase Realtime settings.
+
+```sh
+pnpm exec supabase status -o json 2>/dev/null |
+  node -e 'let s = ""; process.stdin.on("data", (c) => s += c); process.stdin.on("end", () => process.stdout.write("Authorization: Bearer " + JSON.parse(s).SERVICE_ROLE_KEY + "\n"));' |
+  docker exec -i supabase_realtime_NightOfTheNinjasWeb curl -fsS -o /dev/null \
+    -H @- -H 'Content-Type: application/json' -X PUT \
+    --data '{"tenant":{"private_only":true}}' http://127.0.0.1:4000/api/tenants/realtime-dev
+```
+
+If a local database reset leaves the API gateway returning WebSocket 502s for the previous Realtime container address, refresh the local gateway with `docker restart supabase_kong_NightOfTheNinjasWeb`. The Realtime private-only setting stays in place.
+
+To verify with two identities, use separate Chrome contexts. Sign in A and create a room. Sign in B and create a different room. A’s private subscription should succeed and B’s private subscription to A’s topic should fail. B’s subscription to B’s own topic is the positive control. Verify an authenticated public subscription is denied and an authorized member’s browser broadcast is denied. Confirm that readiness in A delivers a revision to A alone. The automated check repeats these steps with actual Supabase Auth and private WebSockets, adds a member to A, removes them while their old socket stays connected, and verifies the old topic stops receiving updates and the removed identity cannot join the new topic.
+
+```sh
+pnpm exec playwright test delivery.spec.ts --grep "authorize actual members"
+```
 
 ## Testing obligations
 

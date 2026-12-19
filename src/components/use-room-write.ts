@@ -14,6 +14,9 @@ const messages: Record<string, string> = {
   SIGN_IN_REQUIRED: "Your session ended. Sign in again to continue.",
   SESSION_CHANGED: "Your account changed. Refresh to continue.",
   THROTTLED: "Too many attempts. Wait a few minutes and try again.",
+  VOTE_UNAVAILABLE: "The available vote changed. Check the current room before trying again.",
+  VOTE_TARGET_INVALID: "That player is no longer eligible for this vote.",
+  DEPARTURE_UNAVAILABLE: "Couldn’t complete the departure. Try again.",
   REQUEST_TIME_INVALID: "Check your device clock, then refresh and try again.",
 };
 
@@ -21,7 +24,12 @@ export function newRoomRequest() {
   return { requestId: crypto.randomUUID(), issuedAt: new Date().toISOString() };
 }
 
-export function useRoomWrite(endpoint: string, actor: string, onSuccess: (result: RoomAck) => void) {
+export function useRoomWrite(
+  endpoint: string,
+  actor: string,
+  onSuccess: (result: RoomAck) => void,
+  session?: { id: string; onError: (code: string) => void },
+) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const [uncertain, setUncertain] = useState(false);
@@ -40,7 +48,11 @@ export function useRoomWrite(endpoint: string, actor: string, onSuccess: (result
     try {
       const response = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Expected-User-Id": actor },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Expected-User-Id": actor,
+          ...(session && { "X-Expected-Session-Id": session.id }),
+        },
         body: JSON.stringify(input),
         signal: controller.signal,
       });
@@ -51,6 +63,7 @@ export function useRoomWrite(endpoint: string, actor: string, onSuccess: (result
         saved.current = undefined;
         const code = typeof result.code === "string" ? result.code : "";
         setMessage(Object.hasOwn(messages, code) ? messages[code] : "This action could not be completed.");
+        session?.onError(code);
         return;
       }
       const ack = roomAckSchema.parse(result);

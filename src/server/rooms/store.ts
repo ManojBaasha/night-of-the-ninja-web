@@ -42,11 +42,12 @@ export async function activeRoom(sql: RoomTx, actor: string) {
   return row?.room_id ?? null;
 }
 
+// Keep the extra five minutes so a forward-skewed request cannot outlive its receipt.
 export async function receipt(sql: RoomTx, actor: string, id: string, hash: string) {
   const [row] = await sql`
     select room_id, payload_hash, applied_revision::text
     from private.receipts
-    where user_id = ${actor} and request_id = ${id} and created_at >= now() - interval '24 hours'
+    where user_id = ${actor} and request_id = ${id} and created_at >= now() - interval '24 hours 5 minutes'
   `;
   if (!row) return;
   if (row.payload_hash !== hash) throw new AuthResponseError(409, "REQUEST_ID_REUSED");
@@ -54,7 +55,7 @@ export async function receipt(sql: RoomTx, actor: string, id: string, hash: stri
 }
 
 export async function recordReceipt(sql: RoomTx, actor: string, id: string, hash: string, roomId: string) {
-  await sql`delete from private.receipts where created_at < now() - interval '24 hours'`;
+  await sql`delete from private.receipts where created_at < now() - interval '24 hours 5 minutes'`;
   const [row] = await sql`
     insert into private.receipts (user_id, request_id, payload_hash, room_id, applied_revision)
     select ${actor}, ${id}, ${hash}, id, revision from private.rooms where id = ${roomId}
@@ -87,6 +88,33 @@ function selfLast(roster: Roster, actor: string) {
   return [...roster.slice(index + 1), ...roster.slice(0, index + 1)];
 }
 
+export async function hasRoomSeat(sql: RoomTx, room: RoomRow, actor: string) {
+  if (room.status === "closed") return false;
+  const [seat] = await sql`
+    select 1 from private.members where room_id = ${room.id} and user_id = ${actor} and active
+      and (${room.status} = 'lobby' or exists (
+        select 1 from private.seats where match_id = ${room.match_id} and user_id = ${actor} and not retired
+      ))
+  `;
+  return Boolean(seat);
+}
+
+export async function departureOptions(sql: RoomTx, roomId: string) {
+  const roster = await sql<{ user_id: string; connected: boolean; retirement_eligible: boolean }[]>`
+    select user_id, connected, retirement_eligible from private.members
+    where room_id = ${roomId} and active order by joined_at, user_id
+  `;
+  const absent = roster.filter((member) => !member.connected);
+  if (!absent.length || absent.some((member) => !member.retirement_eligible)) return;
+  const voters = roster.filter((member) => member.connected).map((member) => member.user_id);
+  if (!voters.length) return;
+  return {
+    kind: voters.length < 4 ? "ABANDON_VOTE" as const : "RETIRE_VOTE" as const,
+    targets: absent.map((member) => member.user_id),
+    voters,
+  };
+}
+
 export async function projectRoom(sql: RoomTx, roomId: string, actor: string, adapterEnabled: boolean) {
   const [row] = await sql`
     select r.id, r.code, r.host_id, r.status, r.revision::text, r.roster_epoch::text,
@@ -108,6 +136,21 @@ export async function projectRoom(sql: RoomTx, roomId: string, actor: string, ad
   if (room.status === "lobby" && viewer.connected) legalActions.push("READY");
   if (room.status === "lobby" || room.status === "results") legalActions.push("LEAVE");
   if (hostLobby && block === null) legalActions.push("START");
+  if (room.status === "playing") legalActions.push("FORFEIT");
+
+  let departureVote: RoomView["publicBoard"]["departureVote"] = null;
+  if (room.status === "playing" && viewer.connected) {
+    const options = await departureOptions(sql, room.id);
+    if (options) {
+      const kind = options.kind === "RETIRE_VOTE" ? "RETIRE" : "ABANDON";
+      const own = await sql<{ target_id: string }[]>`
+        select target_id from private.votes where room_id = ${room.id} and voter_id = ${actor}
+          and kind = ${kind} and roster_epoch = ${room.roster_epoch} order by target_id
+      `;
+      legalActions.push(options.kind);
+      departureVote = { kind: options.kind, targets: options.targets, votedFor: own.map(({ target_id }) => target_id) };
+    }
+  }
 
   return roomViewSchema.parse({
     revision: room.revision,
@@ -119,7 +162,7 @@ export async function projectRoom(sql: RoomTx, roomId: string, actor: string, ad
     selfId: actor,
     matchId: room.match_id,
     stepId: row.step_id,
-    publicBoard: { code: room.code, startBlock: block },
+    publicBoard: { code: room.code, startBlock: block, departureVote },
     privateSelf: null,
     legalActions,
   });

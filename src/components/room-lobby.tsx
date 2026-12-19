@@ -4,9 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { authPath } from "@/lib/identity";
-import { roomViewSchema, type RoomCommand, type RoomView } from "@/lib/rooms";
+import type { RoomCommand, RoomView } from "@/lib/rooms";
+import { useRoom } from "@/client/useRoom";
 import { PlayerAvatar } from "./avatars";
-import { usePrivateResource } from "./use-private-resource";
 import { newRoomRequest, useRoomWrite } from "./use-room-write";
 
 const startHelp = {
@@ -57,17 +57,37 @@ function ShareInvite({ code }: { code: string }) {
   );
 }
 
-function LobbyContents({ roomId, view, refresh }: { roomId: string; view: RoomView; refresh: () => void }) {
+type Choice<Command extends RoomCommand = RoomCommand> =
+  Command extends RoomCommand ? Pick<Command, "kind" | "payload"> : never;
+
+function LobbyContents({ roomId, view, sessionId, delivery }: {
+  roomId: string;
+  view: RoomView;
+  sessionId: string;
+  delivery: ReturnType<typeof useRoom>;
+}) {
   const router = useRouter();
-  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [exitConfirmation, setExitConfirmation] = useState<string>();
+  const [voteConfirmation, setVoteConfirmation] = useState<string>();
   const self = view.roster.find((member) => member.userId === view.selfId);
   const isHost = view.hostId === view.selfId;
+  const vote = view.publicBoard.departureVote;
+  const voteKey = vote && [view.rosterEpoch, vote.kind, ...vote.targets].join("/");
+  const exitKey = view.matchId ?? view.status;
   const action = useRoomWrite(`/api/rooms/${roomId}/commands`, view.selfId, (result) => {
-    if (result.view) refresh();
+    if (result.view) delivery.accept(result.view, sessionId);
     else router.replace("/");
+  }, {
+    id: sessionId,
+    onError(code) {
+      if (code === "SIGN_IN_REQUIRED" || code === "SESSION_CHANGED") delivery.deny("signedOut");
+      else if (code === "SEAT_UNAVAILABLE") delivery.deny("denied");
+      else void delivery.refresh();
+    },
   });
+  const disabled = action.pending || action.uncertain || delivery.reconnecting;
 
-  function command(choice: { kind: "READY"; payload: { ready: boolean } } | { kind: "LEAVE" | "START"; payload: Record<string, never> }) {
+  function command(choice: Choice) {
     const input: RoomCommand = {
       ...newRoomRequest(),
       matchId: view.matchId,
@@ -81,6 +101,7 @@ function LobbyContents({ roomId, view, refresh }: { roomId: string; view: RoomVi
 
   return (
     <>
+      {delivery.reconnecting && <p className="notice" role="status">Reconnecting…</p>}
       <ShareInvite code={view.publicBoard.code} />
       <div className="roster-heading">
         <h2>Players</h2>
@@ -105,7 +126,7 @@ function LobbyContents({ roomId, view, refresh }: { roomId: string; view: RoomVi
 
       <div className="room-actions">
         {view.legalActions.includes("READY") && self && (
-          <button className="button primary" type="button" disabled={action.pending || action.uncertain}
+          <button className="button primary" type="button" disabled={disabled}
             onClick={() => command({ kind: "READY", payload: { ready: !self.ready } })}>
             {self.ready ? "Mark not ready" : "Mark ready"}
           </button>
@@ -113,36 +134,71 @@ function LobbyContents({ roomId, view, refresh }: { roomId: string; view: RoomVi
         {isHost && view.status === "lobby" && (
           <>
             <button className="button secondary" type="button"
-              disabled={!view.legalActions.includes("START") || action.pending || action.uncertain}
+              disabled={!view.legalActions.includes("START") || disabled}
               aria-describedby={view.publicBoard.startBlock ? "start-help" : undefined}
               onClick={() => command({ kind: "START", payload: {} })}>Start match</button>
             {view.publicBoard.startBlock && <p className="field-hint" id="start-help">{startHelp[view.publicBoard.startBlock]}</p>}
           </>
         )}
-        {action.message && <p className="notice error" role="alert">{action.message}</p>}
-        {action.uncertain && <button className="button secondary" type="button" onClick={action.retry}>Retry last action</button>}
-        <button className="button secondary" type="button" onClick={refresh} disabled={action.pending}>Refresh lobby</button>
-        {view.legalActions.includes("LEAVE") && (confirmLeave ? (
+        {vote && (
           <div className="leave-panel">
-            <p>Leaving releases your seat and resets the remaining players’ readiness.</p>
-            <button className="button danger" type="button" disabled={action.pending || action.uncertain}
-              onClick={() => command({ kind: "LEAVE", payload: {} })}>Confirm leave</button>
-            <button className="button secondary" type="button" onClick={() => setConfirmLeave(false)}>Stay in room</button>
+            <p>{vote.kind === "RETIRE_VOTE" ? "Players eligible for retirement" : "Players who are still offline"}</p>
+            <ul>{vote.targets.map((id) => <li key={id}>{view.roster.find((member) => member.userId === id)?.username}</li>)}</ul>
+            {voteConfirmation === voteKey ? (
+              <>
+                <p>{vote.kind === "RETIRE_VOTE"
+                  ? "If everyone connected agrees to each retirement, all listed players lose their seats together."
+                  : "If everyone connected agrees, this match ends without results and the room returns to the lobby."}</p>
+                {vote.kind === "RETIRE_VOTE" ? vote.targets.map((targetId) => {
+                  const yes = !vote.votedFor.includes(targetId);
+                  const name = view.roster.find((member) => member.userId === targetId)?.username;
+                  return <button className="button secondary" type="button" key={targetId} disabled={disabled}
+                    onClick={() => command({ kind: "RETIRE_VOTE", payload: { targetId, yes } })}>
+                    {yes ? `Confirm retirement of ${name}` : `Withdraw vote for ${name}`}
+                  </button>;
+                }) : <button className="button secondary" type="button" disabled={disabled}
+                  onClick={() => command({ kind: "ABANDON_VOTE", payload: { yes: vote.votedFor.length === 0 } })}>
+                  {vote.votedFor.length ? "Withdraw vote to abandon" : "Confirm abandon vote"}
+                </button>}
+                <button className="button quiet" type="button" onClick={() => setVoteConfirmation(undefined)}>Close vote</button>
+              </>
+            ) : <button className="button secondary" type="button" disabled={disabled} onClick={() => setVoteConfirmation(voteKey ?? undefined)}>
+              {vote.kind === "RETIRE_VOTE" ? "Review retirement vote" : "Review abandon vote"}
+            </button>}
           </div>
-        ) : <button className="button quiet" type="button" disabled={action.pending || action.uncertain}
-          onClick={() => setConfirmLeave(true)}>Leave room</button>)}
+        )}
+        {action.message && <p className="notice error" role="alert">{action.message}</p>}
+        {action.uncertain && <button className="button secondary" type="button" disabled={delivery.reconnecting}
+          onClick={action.retry}>Retry last action</button>}
+        <button className="button secondary" type="button" onClick={delivery.refresh} disabled={action.pending}>Refresh lobby</button>
+        {(view.legalActions.includes("LEAVE") || view.legalActions.includes("FORFEIT")) && (exitConfirmation === exitKey ? (
+          <div className="leave-panel">
+            <p>{view.status === "playing"
+              ? "Forfeiting permanently releases your match seat. You can’t rejoin this match."
+              : "Leaving releases your seat and resets the remaining players’ readiness."}</p>
+            <button className="button danger" type="button" disabled={disabled}
+              onClick={() => command({ kind: view.status === "playing" ? "FORFEIT" : "LEAVE", payload: {} })}>
+              {view.status === "playing" ? "Confirm forfeit" : "Confirm leave"}
+            </button>
+            <button className="button secondary" type="button" onClick={() => setExitConfirmation(undefined)}>Stay in room</button>
+          </div>
+        ) : <button className="button quiet" type="button" disabled={disabled} onClick={() => setExitConfirmation(exitKey)}>
+          {view.status === "playing" ? "Forfeit match" : "Leave room"}
+        </button>)}
       </div>
     </>
   );
 }
 
 export function RoomLobby({ roomId }: { roomId: string }) {
-  const { resource, refresh } = usePrivateResource(`/api/rooms/${roomId}`, roomViewSchema);
+  const delivery = useRoom(roomId);
+  const { resource, refresh } = delivery;
   return (
     <section className="account-card">
       <h1>Private lobby</h1>
       {resource.kind === "loading" && <p role="status">Checking your seat…</p>}
-      {resource.kind === "ready" && <LobbyContents key={resource.data.selfId} roomId={roomId} view={resource.data} refresh={refresh} />}
+      {resource.kind === "ready" && <LobbyContents key={resource.sessionId} roomId={roomId} view={resource.data}
+        sessionId={resource.sessionId} delivery={delivery} />}
       {resource.kind === "signedOut" && <Link className="button primary" href={authPath("/login", "/")}>Sign in to resume</Link>}
       {resource.kind === "denied" && <><p className="notice error" role="alert">You don’t have a seat in this room.</p>
         <Link className="button secondary" href="/">Back to home</Link></>}

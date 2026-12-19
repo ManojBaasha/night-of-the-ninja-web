@@ -1,20 +1,30 @@
 import "server-only";
 import { roomIdSchema } from "@/lib/rooms";
-import { requireIdentity } from "@/server/auth/accounts";
+import { requireSession } from "@/server/auth/accounts";
 import { AuthResponseError } from "@/server/auth/http";
 import { database } from "@/server/db";
 import { roomService } from "./service";
+import { publishRoomRevision } from "@/server/signals/publish";
 
 export function rooms() {
   // Only the game integration wires a real match adapter.
-  return roomService(database());
+  const sql = database();
+  return roomService(sql, { signal: (id, revision) => publishRoomRevision(sql, id, revision) });
+}
+
+export async function roomSession(request: Request) {
+  const session = await requireSession();
+  const expected = request.headers.get("x-expected-user-id");
+  const expectedSession = request.headers.get("x-expected-session-id");
+  if ((expected !== null && expected !== session.actor) ||
+      (expectedSession !== null && expectedSession !== session.sessionId)) {
+    throw new AuthResponseError(409, "SESSION_CHANGED");
+  }
+  return session;
 }
 
 export async function roomActor(request: Request) {
-  const actor = await requireIdentity();
-  const expected = request.headers.get("x-expected-user-id");
-  if (expected !== null && expected !== actor) throw new AuthResponseError(409, "SESSION_CHANGED");
-  return actor;
+  return (await roomSession(request)).actor;
 }
 
 export async function roomParameter(params: Promise<{ id: string }>) {
