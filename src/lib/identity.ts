@@ -18,7 +18,11 @@ export function invitationPath(value: unknown): string | undefined {
   return match ? `/join/${match[1].toUpperCase()}` : undefined;
 }
 
-const returnTo = z.string().refine((path) => invitationPath(path) !== undefined, "Invalid invitation.").optional();
+export function authReturnPath(value: unknown) {
+  return value === "/" ? "/" : invitationPath(value);
+}
+
+const returnTo = z.string().refine((path) => authReturnPath(path) !== undefined, "Invalid return path.").optional();
 
 export const loginSchema = z.strictObject({
   username: usernameSchema,
@@ -46,6 +50,6 @@ export const profileSchema = z.strictObject({
 export type Profile = z.infer<typeof profileSchema>;
 
 export function authPath(path: "/login" | "/signup", returnPath?: string) {
-  const invite = invitationPath(returnPath);
+  const invite = authReturnPath(returnPath);
   return invite ? `${path}?${new URLSearchParams({ returnTo: invite })}` : path;
 }

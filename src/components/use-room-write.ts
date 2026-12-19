@@ -1,0 +1,75 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { roomAckSchema, type RoomAck } from "@/lib/rooms";
+
+const messages: Record<string, string> = {
+  INVITE_UNKNOWN: "This invitation could not be found.",
+  ALREADY_SEATED: "You already have a seat in another room.",
+  ROOM_LOCKED: "This room is no longer open for that action.",
+  ROOM_FULL: "All 11 seats are taken.",
+  ROOM_CHANGED: "The room changed. Refresh the lobby before trying again.",
+  READY_UNAVAILABLE: "Your seat must be connected before you can get ready.",
+  SEAT_UNAVAILABLE: "This seat is no longer available.",
+  SIGN_IN_REQUIRED: "Your session ended. Sign in again to continue.",
+  SESSION_CHANGED: "Your account changed. Refresh to continue.",
+  THROTTLED: "Too many attempts. Wait a few minutes and try again.",
+  REQUEST_TIME_INVALID: "Check your device clock, then refresh and try again.",
+};
+
+export function newRoomRequest() {
+  return { requestId: crypto.randomUUID(), issuedAt: new Date().toISOString() };
+}
+
+export function useRoomWrite(endpoint: string, actor: string, onSuccess: (result: RoomAck) => void) {
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState("");
+  const [uncertain, setUncertain] = useState(false);
+  const saved = useRef<object | undefined>(undefined);
+  const inFlight = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => inFlight.current?.abort(), []);
+
+  async function send(input: object) {
+    if (inFlight.current) return;
+    const controller = new AbortController();
+    inFlight.current = controller;
+    setPending(true);
+    setMessage("");
+    setUncertain(false);
+    saved.current = input;
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Expected-User-Id": actor },
+        body: JSON.stringify(input),
+        signal: controller.signal,
+      });
+      if (response.status >= 500) throw new Error("Response unavailable");
+      const result = await response.json();
+      if (controller.signal.aborted) return;
+      if (!response.ok) {
+        saved.current = undefined;
+        const code = typeof result.code === "string" ? result.code : "";
+        setMessage(Object.hasOwn(messages, code) ? messages[code] : "This action could not be completed.");
+        return;
+      }
+      const ack = roomAckSchema.parse(result);
+      if (ack.view && ack.view.selfId !== actor) throw new Error("Session changed");
+      saved.current = undefined;
+      onSuccess(ack);
+    } catch {
+      if (!controller.signal.aborted) {
+        setMessage("The response was interrupted. Retry the same action.");
+        setUncertain(true);
+      }
+    } finally {
+      inFlight.current = undefined;
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }
+
+  return {
+    send, pending, message, uncertain,
+    retry: () => saved.current && send(saved.current),
+  };
+}

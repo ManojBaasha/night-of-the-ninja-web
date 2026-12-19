@@ -5,7 +5,7 @@ import { z } from "zod";
 import { database } from "@/server/db";
 import { AuthResponseError } from "./http";
 
-export async function reserveAttempt(request: Request, operation: "login" | "register", nameKey: string) {
+export async function reserveAttempt(request: Request, operation: "login" | "register" | "join", nameKey: string) {
   // Vercel overwrites this header. A standalone server uses a shared IP bucket.
   const forwarded = process.env.VERCEL === "1" ? request.headers.get("x-vercel-forwarded-for") : null;
   const address = forwarded && isIP(forwarded) ? forwarded : "unknown";

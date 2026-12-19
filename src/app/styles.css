@@ -73,7 +73,6 @@ button, label:has(input[type="radio"]) { cursor: pointer; }
 .roof-frame img { object-fit: cover; }
 .landing-copy { display: grid; gap: 1rem; padding: clamp(1.15rem, 5vw, 2rem); }
 .landing-copy > p { max-width: 36ch; color: var(--muted); }
-.invite-hint { font-size: .88rem; }
 .account-card { display: grid; gap: 1.05rem; padding: clamp(1.05rem, 5vw, 1.8rem); }
 .account-card h1 { font-size: clamp(2.1rem, 8vw, 3rem); }
 .account-form { display: grid; gap: .8rem; }
@@ -224,3 +223,44 @@ button, label:has(input[type="radio"]) { cursor: pointer; }
   .avatar-grid { gap: .28rem; }
   .avatar-option { font-size: .65rem; }
 }
+
+.room-actions, .join-code, .leave-panel { display: grid; gap: .6rem; }
+.entry-links { display: flex; align-items: center; flex-wrap: wrap; gap: .8rem; }
+.entry-links a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+.entry-links:empty { display: none; }
+.invite-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .6rem;
+  padding: .65rem;
+  border: 1px solid #cddfd1;
+  border-radius: .8rem;
+  background: #e9f4ea;
+}
+.invite-code { color: var(--teal-dark); font: 750 1.25rem ui-monospace, monospace; letter-spacing: .08em; }
+.invite-feedback { grid-column: 1 / -1; }
+.roster-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.roster-heading h2 { margin: 0; font: 700 1.45rem var(--heading); }
+.player-count { color: var(--muted); font-size: .88rem; }
+.room-roster { display: grid; gap: .38rem; padding: 0; margin: 0; list-style: none; }
+.room-roster li {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+  gap: .45rem;
+  min-height: 54px;
+  padding: .38rem;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+}
+.room-roster li > div { min-width: 0; overflow-wrap: anywhere; }
+.roster-avatar .avatar-art { width: 100%; }
+.roster-you, .roster-labels { color: var(--muted); font-size: .73rem; }
+.roster-labels { display: flex; flex-wrap: wrap; gap: .32rem; }
+.roster-labels span + span::before { content: "·"; margin-right: .32rem; }
+.ready-tag { border-radius: 2rem; padding: .2rem .38rem; background: #f4ece0; color: #564c49; font-size: .69rem; }
+.ready-tag.is-ready { background: #dceee1; color: var(--teal-dark); font-weight: 750; }
+.leave-panel { padding: .7rem; border: 1px solid #eab5a5; background: #fae2d9; border-radius: .7rem; }
+.danger { background: var(--coral); color: white; }
+.quiet { color: var(--coral); background: transparent; }

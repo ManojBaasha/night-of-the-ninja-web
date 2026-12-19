@@ -1,4 +1,4 @@
-import { invitationPath, registerSchema } from "@/lib/identity";
+import { authReturnPath, registerSchema } from "@/lib/identity";
 import { internalAddress } from "@/server/auth/accounts";
 import { AuthResponseError, json, readWrite, respond } from "@/server/auth/http";
 import { adminClient, signIn } from "@/server/auth/provider";
@@ -28,6 +28,6 @@ export function POST(request: Request) {
     await release();
     const loginError = await signIn(email, input.password);
     if (loginError) throw new AuthResponseError(503, "ACCOUNT_CREATED_SIGN_IN");
-    return json({ redirectTo: invitationPath(input.returnTo) ?? "/avatar" }, 201);
+    return json({ redirectTo: authReturnPath(input.returnTo) ?? "/avatar" }, 201);
   });
 }

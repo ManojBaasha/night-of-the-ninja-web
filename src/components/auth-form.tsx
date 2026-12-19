@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { authPath, invitationPath, loginSchema, registerSchema } from "@/lib/identity";
+import { authPath, authReturnPath, loginSchema, registerSchema } from "@/lib/identity";
 import { notifySessionChange } from "@/lib/session-events";
 import { AvatarPicker } from "./avatars";
 
@@ -47,7 +47,7 @@ export function AuthForm({ signup, returnTo }: { signup: boolean; returnTo?: str
       }
 
       notifySessionChange();
-      window.location.replace(invitationPath(result.redirectTo) ?? "/avatar");
+      window.location.replace(authReturnPath(result.redirectTo) ?? "/avatar");
     } catch {
       setError("The connection was interrupted. Try again.");
     } finally {

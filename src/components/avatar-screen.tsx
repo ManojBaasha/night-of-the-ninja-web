@@ -1,100 +1,33 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { flushSync } from "react-dom";
-import { authPath, profileSchema, type Profile } from "@/lib/identity";
-import { notifySessionChange, sessionChannel, sessionEventKey } from "@/lib/session-events";
+import { profileSchema, type Profile } from "@/lib/identity";
+import { notifySessionChange } from "@/lib/session-events";
 import { AvatarPicker } from "./avatars";
+import { usePrivateResource } from "./use-private-resource";
 
-type SessionView =
-  | { kind: "loading" | "unavailable" }
-  | { kind: "signedIn"; profile: Profile };
+const login = "/login";
 
-export function AvatarScreen({ returnTo }: { returnTo?: string }) {
-  const [view, setView] = useState<SessionView>({ kind: "loading" });
-  const [retry, setRetry] = useState(0);
-  const login = authPath("/login", returnTo);
+export function AvatarScreen() {
+  const { resource, refresh } = usePrivateResource("/api/me", profileSchema);
 
   useEffect(() => {
-    let lookup: AbortController | undefined;
+    if (resource.kind === "signedOut") window.location.replace(login);
+  }, [resource.kind]);
 
-    function cover() {
-      lookup?.abort();
-      flushSync(() => setView({ kind: "loading" }));
-    }
-
-    async function verify() {
-      if (document.visibilityState === "hidden") return;
-      lookup?.abort();
-      const next = new AbortController();
-      lookup = next;
-
-      try {
-        const response = await fetch("/api/me", { cache: "no-store", signal: next.signal });
-        if (next.signal.aborted) return;
-        if (response.status === 401) {
-          window.location.replace(login);
-          return;
-        }
-        if (!response.ok) throw new Error("Session check failed");
-        const profile = profileSchema.parse(await response.json());
-        if (!next.signal.aborted) setView({ kind: "signedIn", profile });
-      } catch {
-        if (!next.signal.aborted) setView({ kind: "unavailable" });
-      }
-    }
-
-    function recheck() {
-      cover();
-      void verify();
-    }
-
-    function onStorage(event: StorageEvent) {
-      if (event.key === sessionEventKey) recheck();
-    }
-
-    function onPageShow(event: PageTransitionEvent) {
-      if (event.persisted) recheck();
-    }
-
-    const channel = "BroadcastChannel" in window ? new BroadcastChannel(sessionChannel) : undefined;
-    channel?.addEventListener("message", recheck);
-    window.addEventListener("storage", onStorage);
-    window.addEventListener("pagehide", cover);
-    window.addEventListener("pageshow", onPageShow);
-    window.addEventListener("focus", recheck);
-    document.addEventListener("visibilitychange", recheck);
-    void verify();
-
-    return () => {
-      lookup?.abort();
-      channel?.close();
-      window.removeEventListener("storage", onStorage);
-      window.removeEventListener("pagehide", cover);
-      window.removeEventListener("pageshow", onPageShow);
-      window.removeEventListener("focus", recheck);
-      document.removeEventListener("visibilitychange", recheck);
-    };
-  }, [login, retry]);
-
-  if (view.kind === "signedIn") {
-    return <AvatarEditor profile={view.profile} login={login} invited={Boolean(returnTo)} />;
-  }
-  if (view.kind === "unavailable") {
+  if (resource.kind === "ready") return <AvatarEditor profile={resource.data} />;
+  if (resource.kind === "unavailable" || resource.kind === "denied") {
     return (
       <>
         <p className="notice error" role="alert">Couldn’t verify your session.</p>
-        <button className="button secondary" onClick={() => {
-          setView({ kind: "loading" });
-          setRetry(retry + 1);
-        }}>Try again</button>
+        <button className="button secondary" onClick={refresh}>Try again</button>
       </>
     );
   }
   return <p role="status">Checking your session…</p>;
 }
 
-function AvatarEditor({ profile, login, invited }: { profile: Profile; login: string; invited: boolean }) {
+function AvatarEditor({ profile }: { profile: Profile }) {
   const [selected, setSelected] = useState(profile.avatarId);
   const [saved, setSaved] = useState(profile.avatarId);
   const [busy, setBusy] = useState(false);
@@ -111,6 +44,10 @@ function AvatarEditor({ profile, login, invited }: { profile: Profile; login: st
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ avatarId: selected, expectedUserId: profile.id }),
       });
+      if (response.status === 409 && (await response.json()).code === "MATCH_IN_PROGRESS") {
+        setFeedback({ text: "You can change your avatar after the match.", error: true });
+        return;
+      }
       if (response.status === 401 || response.status === 409) {
         window.location.reload();
         return;
@@ -149,7 +86,6 @@ function AvatarEditor({ profile, login, invited }: { profile: Profile; login: st
 
   return (
     <>
-      {invited ? <p className="notice">Invitation ready. Room joining will be available when rooms open.</p> : null}
       <p className="signed-in">Signed in as <strong>{profile.username}</strong></p>
       <form className="account-form" method="post" onSubmit={save}>
         <AvatarPicker value={selected} onChange={setSelected} disabled={busy} />

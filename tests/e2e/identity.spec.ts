@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
@@ -6,7 +6,6 @@ import postgres from "postgres";
 import { createClient } from "@supabase/supabase-js";
 
 const origin = "http://127.0.0.1:3000";
-const invite = "/join/AB2XYZ";
 const password = "sample-private-passphrase";
 const run = randomBytes(4).toString("hex");
 
@@ -101,7 +100,7 @@ test("Gate 1 rejects direct signup and browser reads from private tables", async
   const accessToken = data.session?.access_token;
   expect(Boolean(accessToken)).toBe(true);
 
-  for (const table of ["profiles", "rate_limits"]) {
+  for (const table of ["profiles", "rate_limits", "rooms", "members", "matches", "seats", "receipts", "votes"]) {
     for (const key of [undefined, accessToken]) {
       const result = await request.get(`${provider}/rest/v1/${table}?select=*`, {
         headers: { apikey: publishableKey, "Accept-Profile": "private", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
@@ -153,8 +152,14 @@ test("Gate 1 persists and serializes rate-limit reservations", async () => {
   }
 });
 
-test("Gate 1 completes signup from an invite and edits an avatar at 320 px", async ({ page }) => {
+test("Gates 1–2 complete invite signup and persist avatar edits at 320 px", async ({ page, request }) => {
   const username = `Small_${run}`;
+  const host = `InviteHost_${run}`;
+  expect((await write(request, "/api/auth/register", credentials(host))).status()).toBe(201);
+  const create = await write(request, "/api/rooms", { requestId: randomUUID(), issuedAt: new Date().toISOString() });
+  expect(create.status()).toBe(200);
+  const { roomId, view } = await create.json();
+  const invite = `/join/${view.publicBoard.code}`;
   await page.setViewportSize({ width: 320, height: 568 });
 
   await page.goto("/");
@@ -174,7 +179,14 @@ test("Gate 1 completes signup from an invite and edits an avatar at 320 px", asy
   await expect(page.getByRole("radio", { name: "Moth" })).toBeChecked();
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(origin + invite);
+  await expect(page.getByRole("button", { name: "Join room" })).toBeVisible();
+  await expect(page.getByText(host, { exact: true })).toHaveCount(0);
+  expect((await (await request.get(`/api/rooms/${roomId}`)).json()).roster).toHaveLength(1);
+  await page.getByRole("button", { name: "Join room" }).click();
+  await expect(page).toHaveURL(origin + `/room/${roomId}`);
   await expect(page.getByText(username, { exact: true })).toBeVisible();
+  await expect(page.getByText(host, { exact: true })).toBeVisible();
+  await page.goto("/avatar");
   await expect(page.getByRole("radio", { name: "Moth" })).toBeChecked();
 
   await page.getByText("Flint", { exact: true }).click();
@@ -184,11 +196,17 @@ test("Gate 1 completes signup from an invite and edits an avatar at 320 px", asy
   await expect(page.getByRole("radio", { name: "Flint" })).toBeChecked();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page).toHaveURL(/\/login\?returnTo=/);
+  await expect(page).toHaveURL(origin + "/login");
   expect((await page.request.get("/api/me")).status()).toBe(401);
+  await page.goto(invite);
+  await expect(page).toHaveURL(/\/login\?returnTo=/);
   await fillAuth(page, username);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(origin + invite);
+  await page.getByRole("button", { name: "Join room" }).click();
+  await expect(page).toHaveURL(origin + `/room/${roomId}`);
+  await expect(page.getByRole("list", { name: "Players" }).getByRole("listitem")).toHaveCount(2);
+  await page.goto("/avatar");
   await expect(page.getByRole("radio", { name: "Flint" })).toBeChecked();
 });
 

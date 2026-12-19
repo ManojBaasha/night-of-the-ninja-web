@@ -25,6 +25,11 @@ function Illustration({ mask, id }: { mask: (typeof masks)[number]; id: number }
   );
 }
 
+export function PlayerAvatar({ id }: { id: number }) {
+  const mask = masks[id - 1];
+  return mask ? <Illustration mask={mask} id={id} /> : null;
+}
+
 export function AvatarPicker({ value, onChange, disabled }: {
   value: number;
   onChange: (id: number) => void;

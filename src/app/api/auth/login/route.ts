@@ -1,4 +1,4 @@
-import { invitationPath, loginSchema } from "@/lib/identity";
+import { authReturnPath, loginSchema } from "@/lib/identity";
 import { internalAddress } from "@/server/auth/accounts";
 import { AuthResponseError, json, readWrite, respond } from "@/server/auth/http";
 import { signIn } from "@/server/auth/provider";
@@ -18,6 +18,6 @@ export function POST(request: Request) {
     }
 
     await release();
-    return json({ redirectTo: invitationPath(input.returnTo) ?? "/avatar" });
+    return json({ redirectTo: authReturnPath(input.returnTo) ?? "/avatar" });
   });
 }
