@@ -1,6 +1,6 @@
 # Night of the Ninja research index
 
-This is a bibliography for the physical game. None of the linked assets are bundled or licensed by this repository. These counts describe the first printing. Keep them out of the optional Lantern Run module.
+This is a bibliography for the physical game. None of the linked assets are bundled or licensed by this repository. These counts describe the first printing. See [manifest](game.md) for the distinction between confirmed and inferred counts.
 
 ## Inventory check
 
@@ -30,4 +30,4 @@ There are **44 cards** in total. The box includes **40 tokens** counting the fiv
 
 ## Evidence limits
 
-The video links are leads, not frame-by-frame audits. Sample photographs do not establish a complete deck list. Individual card multiplicities, the distribution of token values and a complete interaction matrix remain unverified. Do not infer quantities from visible copies or use reviews as authoritative rulings. This index does not approve a game implementation.
+The video links are leads, not frame-by-frame audits. Sample photographs do not establish a complete deck list. Individual card multiplicities, the distribution of token values and a complete interaction matrix remain unverified. Do not infer quantities from visible copies or use reviews as authoritative rulings. The [supplemental FAQ](https://www.rulespal.com/night-of-the-ninja/faq) offers secondary interpretations. The two supplied publisher PDFs take precedence.

@@ -7,11 +7,11 @@ Current state: planning only. No application code, dependencies, migrations, tes
 | [1](prompts/01.md) | Accounts and app shell | Ready to scaffold |
 | [2](prompts/02.md) | Private rooms and test adapter | Gate 1 passes |
 | [3](prompts/03.md) | Realtime and reconnect | Gates 1–2 pass |
-| [4](prompts/04.md) | Optional Lantern Run engine | Gates 1–3 pass and owner explicitly chooses Lantern Run |
-| [5](prompts/05.md) | Optional game integration | Gate 4 passes |
+| [4](prompts/04.md) | Night of the Ninja reducer and projections | Gates 1–3 pass |
+| [5](prompts/05.md) | Private game integration | Gate 4 passes |
 | [6](prompts/06.md) | Results UI and release checks | Gate 5 passes |
 
-The requested published game has no implementation specification here. [Research notes](docs/references.md) are a bibliography and inventory. Do not treat a request to add references as approval of Lantern Run.
+Use [engine contract](docs/game.md), [private views](docs/visibility.md) and [scenario suite](docs/scenarios.md) as one specification. Preview can use the documented provisional manifest and V1 decisions. Before release verify Ninja multiplicities and Honor counts or record acceptance of the defaults. Review the permanent exit and ambiguous card rulings. No automated tests have run against implementation code yet.
 
 ## First session
 
