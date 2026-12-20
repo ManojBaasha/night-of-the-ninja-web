@@ -119,8 +119,10 @@ export async function departureOptions(sql: RoomTx, roomId: string) {
 
 async function readResults(sql: RoomTx, matchId: string) {
   const rows = await sql<ResultRow[]>`
-    select user_id as "userId", points, place, won, forfeited, rounds, survived, eliminations
+    select user_id as "userId", p.username, p.avatar_id as "avatarId", s.seat_no as "seatNo",
+           points, place, won, forfeited, rounds, survived, eliminations
     from private.results r join private.seats s using (match_id, user_id)
+    join private.profiles p using (user_id)
     where r.match_id = ${matchId} order by s.seat_no
   `;
   return rows.map((row) => ({ ...row }));

@@ -16,7 +16,7 @@ const config: NextConfig = {
         ],
       },
       {
-        source: "/:path(login|signup|avatar|join|room|api)/:rest*",
+        source: "/:path(login|signup|avatar|join|room|play|api)/:rest*",
         headers: [{ key: "Cache-Control", value: "private, no-store" }],
       },
     ];

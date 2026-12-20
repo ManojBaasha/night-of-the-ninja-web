@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { avatarSchema, usernameSchema } from "./identity";
 
 // Client-facing boundary for Night of the Ninja. Every object is strict so a
 // projection that grows a field fails here instead of reaching a browser.
@@ -171,6 +172,9 @@ export const privateSelfSchema = z.strictObject({
 
 export const resultRowSchema = z.strictObject({
   userId: seat,
+  username: usernameSchema,
+  avatarId: avatarSchema,
+  seatNo: z.number().int().min(1).max(11),
   points: count,
   place: z.number().int().min(1).max(11).nullable(),
   won: z.boolean(),
