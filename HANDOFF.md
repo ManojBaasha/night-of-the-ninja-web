@@ -1,21 +1,21 @@
 # Implementation handoff
 
-Current state is milestone 3.1 complete, with a follow-up fix for signal timestamps on long-idle rooms. Accounts, private rooms and Realtime delivery pass Gates 1–3 against local Supabase. Milestones 4 and 5 are pending an original gameplay specification.
+Current state is milestone 4 complete. Gates 1–4 pass against local Supabase and the pure engine campaign. The long-idle `signal_room_change` overflow fix from the prior corrective pass remains in place with its regression. Milestone 5 (private game integration and B1 Chrome playthrough) is next. Do not start milestone 6 or deploy.
 
 | Milestone | Deliverable | Entry condition |
 |---|---|---|
 | [1](prompts/01.md) | Accounts and app shell | Complete |
 | [2](prompts/02.md) | Private rooms and test adapter | Complete |
 | [3](prompts/03.md) | Realtime and reconnect | Complete |
-| [4](prompts/04.md) | Night of the Ninja reducer and projections | Gates 1–3 pass |
+| [4](prompts/04.md) | Night of the Ninja reducer and projections | Complete |
 | [5](prompts/05.md) | Private game integration | Gate 4 passes |
 | [6](prompts/06.md) | Results UI and release checks | Gate 5 passes |
 
-Use [engine contract](docs/game.md), [private views](docs/visibility.md) and [scenario suite](docs/scenarios.md) as one specification. Preview can use the documented provisional manifest and V1 decisions. Before release verify Ninja multiplicities and Honor counts or record acceptance of the defaults. Review the permanent exit and ambiguous card rulings. Engine and full-match multiplayer tests remain scheduled for later milestones.
+Use [engine contract](docs/game.md), [private views](docs/visibility.md) and [scenario suite](docs/scenarios.md) as one specification. Preview can use the documented provisional manifest and V1 decisions. Before release verify Ninja multiplicities and Honor counts or record acceptance of the defaults. Review the permanent exit and ambiguous card rulings.
 
 ## Testing obligations
 
-Follow the [review checklist](docs/review-checkpoints.md). The implementing model runs [8,000 engine simulations](docs/simulation-testing.md) and [six complete browser matches](docs/browser-playthroughs.md), including a rematch, reconnects and an 11-player table. These are planned checks. No game has been built or played yet.
+Follow the [review checklist](docs/review-checkpoints.md). The implementing model ran [8,000 engine simulations](docs/simulation-testing.md) at Gate 4. [Six complete browser matches](docs/browser-playthroughs.md) remain for Gate 5–6, including a rematch, reconnects and an 11-player table.
 
 ## Initial setup plan
 
@@ -161,4 +161,30 @@ The additive `20261219000400_signal_retry_bounds.sql` migration checks whether t
 | `pnpm test:e2e` | Exit 0. 21 passed, 0 failed, 0 skipped in 3.2 minutes against the production build and local Supabase. Used headless Chrome 158.0.8127.108. Repeated the 4-, 7- and 11-context lobbies, initial snapshot recovery, and authenticated and rotated-topic isolation. F7 deliberately invalidated the refresh token and logged the expected `refresh_token_not_found` error. |
 | Rapid readiness | First update reached the peer UI in 188 ms with acknowledgement in 79 ms. The second reached the peer UI in 518 ms with acknowledgement in 411 ms. |
 
-Prompts 04 and 05 require an exact digital recreation of the published game. Both milestones are pending an original gameplay specification. The 20 gameplay scenarios, private gameplay projections, scoring verification, 8,000 simulations, integrated recovery matrix and B1 terminal Chrome playthrough are unrun. Physical-device and hosted checks remain pending. No deployment.
+### 2026-12-19 · Milestone 4
+
+Implemented the pure Night of the Ninja reducer and projections under `src/game` on branch `cursor/milestone-4-game-engine-5b44`. No React, database or transport imports. Rules version `notn-core-v1-provisional`. Provisional inventory and V1 digital rulings from docs/game.md and docs/visibility.md are preserved as labeled. No hosted changes or purchases. No Milestone 5 UI or server wiring in this commit.
+
+- **Engine** — `src/game/{types,manifest,entropy,state,actions,context,effects,score,reduce,project,retire,invariants,index}.ts` provide `init`, `legalActions`, `apply`, `advanceUntilInput`, `viewFor` and checkpoint `retire`. Injected HMAC entropy persists its cursor with state. Discriminated choices cover PICK through CONTINUE. Automatic transitions reach the next input barrier or a terminal state without a fixed round count.
+- **Verification** — `tests/unit/game` covers Gate 4 scenarios D1–D3, T1–T6, K1–K5, S1–S6, projection cases P1–P4 and P7, independent scoring (no production `score.ts` oracle), retire paths and submission validation. `tests/sim` plus `pnpm test:sim` run 1,000 seeds × seats 4–11. Single-seed replay: `SIM_SEATS=7 SIM_SEED=123 pnpm test:sim`. Failing runs write under ignored `tmp/sim-failures/`.
+
+#### Actual checks
+
+Environment was Ubuntu 24.04 cloud VM, Node 22.24.0, pnpm 10.22.0, Docker 29.1.3 (fuse-overlayfs + iptables-legacy for nested networking), Supabase CLI 2.75.0 and headless Google Chrome 157.0.8103.50 via Playwright. Local stack had all five migrations applied, including `20261219000400_signal_retry_bounds.sql`. Private-only Realtime was enabled for the e2e suite.
+
+| Command or case | Actual outcome |
+|---|---|
+| `pnpm lint`, `pnpm typecheck`, `pnpm build` | Exit 0. |
+| `pnpm test` | Exit 0. 172 passed across 8 files (Gate 4 unit + prior unit suites). |
+| `pnpm test:sim` | Exit 0. 17 passed. **8,000 / 8,000** campaign completions, 0 stalled, 0 failed. Forfeit campaign voids every 4-seat departure and completes higher counts. |
+| First forfeit campaign (pre-fix) | Exit 1. One 4-seat seed completed because `forfeitAt` fell after the match ended. Tightened forfeit indexes to early draft/night and reran successfully. |
+| Simulation totals (seeds 0–999) | 4: 1000 ok, longest 9 rounds / 368 cmds, 5045 probes. 5: 1000, 8/397, 5811. 6: 1000, 7/426, 6971. 7: 1000, 7/503, 7868. 8: 1000, 7/540, 8725. 9: 1000, 7/556, 9755. 10: 1000, 6/604, 10568. 11: 1000, 7/762, 11854. |
+| Effect coverage (campaign) | Every required branch hit, including all ten playable effects, Mirror Monk and Martyr reactions, immediate/keep recovery, house/override/tie awards, shared and single victories, early night end and self-kills. |
+| `pnpm test:integration` | Exit 0. 18 passed, including the 26-day `signal_room_change` overflow regression. |
+| `pnpm test:e2e` | Exit 0. 21 passed, 0 failed, 0 skipped in 3.1 minutes. Replayed Gates 1–3 including 4/7/11-phone lobbies, F1, F2, F4, F7, P5–P6 and Gate 3.1 delivery regressions. F7 logged the expected `refresh_token_not_found`. Rapid readiness: 81 ms then 583 ms to peer UI. |
+
+#### Separate self-review
+
+Reviewed card and Honor conservation, exclusive zone placement, interruptible nested frames returning to parents, reaction prompts even with empty hands, Shapeshifter cover-on-either-choice, Grave Digger sample exclusivity, independent award recipients versus survivor ranks and Mastermind override, victory only after awards with shared places, projection allowlists (no entropy, discard faces, swap bits or foreign hands), and retire checkpoint restore versus recap preservation. Confirmed `src/game` has no React/DB/transport imports and fixtures stay under `tests/`. No new rule ambiguities were silently resolved; provisional Ninja multiplicities and Honor mix remain labeled for owner acceptance before claiming tabletop fidelity.
+
+Physical iOS Safari, Android Chrome and hosted Auth/HTTPS remain pending. Milestone 5 owns server REOPEN, results migration, `/play/[id]`, real Start, Gate 5 privacy/recovery matrix and B1 Chrome playthrough to a visible terminal state. No deployment.

@@ -51,6 +51,12 @@ pnpm exec playwright test delivery.spec.ts --grep "authorize actual members"
 
 Follow the [review checklist](docs/review-checkpoints.md). The implementing model runs [8,000 engine simulations](docs/simulation-testing.md) and [six complete browser matches](docs/browser-playthroughs.md), including a rematch, reconnects and an 11-player table. These are planned checks. No game has been built or played yet.
 
+The pure engine campaign needs no database. `pnpm test:sim` plays 1,000 seeds at each seat count from 4 to 11 and writes any failing match to the ignored `tmp/sim-failures/` folder. Replay one match with its seat count and seed:
+
+```sh
+SIM_SEATS=7 SIM_SEED=123 pnpm test:sim
+```
+
 ## Reading order
 
 1. [Product and phone flows](docs/product.md) covers the group experience and room lifecycle.
