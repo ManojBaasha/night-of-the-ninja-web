@@ -483,6 +483,70 @@ button, label:has(input[type="radio"]) { cursor: pointer; }
 .standing-points { font-weight: 750; }
 .winner-tag { grid-column: 3 / -1; color: var(--teal-dark); font-size: .8rem; font-weight: 750; }
 
+.profile, .leaderboard { display: grid; gap: 1rem; }
+.lede { color: var(--muted); margin: 0 0 .4rem; }
+.stats-panel, .history-panel {
+  display: grid;
+  gap: .55rem;
+  padding: .85rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: #fffcf5;
+}
+.stats-panel h2, .history-panel h2 { margin: 0; font-size: 1.05rem; }
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .55rem;
+  margin: 0;
+}
+.stats-grid div {
+  display: grid;
+  gap: .15rem;
+  padding: .45rem .5rem;
+  border-radius: .65rem;
+  background: var(--white);
+  border: 1px solid var(--line);
+}
+.stats-grid dt { color: var(--muted); font-size: .72rem; }
+.stats-grid dd { margin: 0; font-weight: 750; font-size: 1.05rem; }
+.history-list, .leaderboard-list { display: grid; gap: .55rem; margin: 0; padding: 0; list-style: none; }
+.history-card {
+  display: grid;
+  gap: .4rem;
+  padding: .55rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  background: var(--white);
+}
+.history-head {
+  display: flex;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+  font-size: .82rem;
+  color: var(--muted);
+}
+.history-standings { display: grid; gap: .25rem; margin: 0; padding: 0; list-style: none; }
+.history-standings li, .leaderboard-list li {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) auto;
+  gap: .4rem;
+  align-items: center;
+  font-size: .88rem;
+}
+.leaderboard-list li {
+  grid-template-columns: 1.6rem 2.2rem minmax(0, 1fr);
+  min-height: 52px;
+  padding: .4rem .5rem;
+  border: 1px solid var(--line);
+  border-radius: .7rem;
+  background: var(--white);
+}
+.leaderboard-rank { font-weight: 750; color: var(--muted); }
+.leaderboard-name { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.profile-links { margin: 0; color: var(--muted); font-size: .9rem; }
+
 @keyframes card-in {
   from { opacity: 0; transform: translateY(.35rem); }
   to { opacity: 1; transform: none; }
