@@ -14,9 +14,21 @@ export type MatchResult = {
   eliminations: number;
 };
 
+export type FinalRecap = {
+  outcome:
+    | { kind: "house"; house: "crane" | "lotus" }
+    | { kind: "override"; house: "crane" | "lotus" | "ronin"; holder: string }
+    | { kind: "tie" };
+  recipients: string[];
+  revealed: Record<string, string>;
+  mastermind: string | null;
+  tokenCounts: Record<string, number>;
+  awards: Record<string, number[]>;
+};
+
 export type MatchOutcome =
   | { status: "live" }
-  | { status: "completed"; results: MatchResult[] }
+  | { status: "completed"; results: MatchResult[]; finalRecap: FinalRecap }
   | { status: "void" };
 
 // entropyKey is returned only when a new random stream starts and stays in
@@ -93,7 +105,8 @@ export async function commitMatch(sql: RoomTx, room: RoomRow, match: LockedMatch
       `;
       await sql`
         update private.matches set status = 'completed', state = null, entropy_key = null,
-          step_id = ${next.stepId}, ended_at = ${now}
+          step_id = ${next.stepId}, ended_at = ${now},
+          final_recap = ${sql.json(outcome.finalRecap as unknown as JSONValue)}
         where id = ${match.id}
       `;
       await sql`update private.rooms set status = 'results' where id = ${room.id}`;

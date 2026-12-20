@@ -75,6 +75,16 @@ function outcomeOf(state: GameState): MatchOutcome {
           survived: standing.survived,
           eliminations: standing.eliminations,
         })),
+        finalRecap: {
+          outcome: structuredClone(state.finalRecap.outcome),
+          recipients: [...state.finalRecap.recipients],
+          revealed: { ...state.finalRecap.revealed },
+          mastermind: state.finalRecap.mastermind,
+          tokenCounts: { ...state.finalRecap.tokenCounts },
+          awards: Object.fromEntries(
+            Object.entries(state.finalRecap.awards).map(([seat, values]) => [seat, [...values]]),
+          ),
+        },
       };
     default: {
       const unreachable: never = state;
@@ -176,6 +186,9 @@ function projection(view: PlayerView): MatchProjection | null {
         revealed: { ...view.recap.revealed },
         mastermind: view.recap.mastermind,
         tokenCounts: { ...view.recap.tokenCounts },
+        awards: Object.fromEntries(
+          Object.entries(view.recap.awards).map(([seat, values]) => [seat, [...values]]),
+        ),
       },
     },
     self: {

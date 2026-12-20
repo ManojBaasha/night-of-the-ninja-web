@@ -668,23 +668,41 @@ function TableView({ view, game, self, delivery, roomId, sessionId }: {
   );
 }
 
+function percent(rate: number) {
+  return `${Math.round(rate * 100)}%`;
+}
+
 function MatchResults({ view, delivery, roomId, sessionId }: {
   view: RoomView; delivery: RoomDelivery; roomId: string; sessionId: string;
 }) {
   const { action, command, disabled } = useRoomCommand(roomId, view, sessionId, delivery);
+  const name = namesFor(view);
   const rows: ResultRow[] = [...(view.publicBoard.results ?? [])]
     .sort((a, b) => (a.place ?? 99) - (b.place ?? 99) || a.seatNo - b.seatNo);
   const winners = rows.filter((row) => row.won);
   const mine = rows.find((row) => row.userId === view.selfId);
+  const recap = view.publicBoard.finalRecap;
+  const delta = view.publicBoard.statsDelta;
+  const awards = recap?.awards ?? {};
   return (
     <div className="results">
       <h1>Match complete</h1>
       <p className="results-winners" role="status">
         {winners.length > 1 ? "Winners" : "Winner"}: {winners.map((row) => row.username).join(", ")}
       </p>
+      {recap && (
+        <section className="results-recap" aria-label="Final round">
+          <p><strong>{describeOutcome(recap.outcome, name)}</strong></p>
+          {recap.recipients.length > 0 && (
+            <p>Honor to {recap.recipients.map((seatId) => name(seatId)).join(", ")}.</p>
+          )}
+          {recap.mastermind && <p>{name(recap.mastermind)} held the Mastermind.</p>}
+        </section>
+      )}
       <ol className="standings" aria-label="Final standings">
         {rows.map((row) => {
           const tied = row.place !== null && rows.filter((other) => other.place === row.place).length > 1;
+          const honor = awards[row.userId] ?? [];
           return (
             <li key={row.userId} className={row.won ? "is-winner" : undefined}>
               <span className="standing-place">
@@ -694,6 +712,9 @@ function MatchResults({ view, delivery, roomId, sessionId }: {
               <span className="standing-name">
                 <strong>{row.username}</strong>{row.userId === view.selfId && <span className="roster-you"> (you)</span>}
                 <span className="field-hint">{row.forfeited ? "Forfeited" : `Seat ${row.seatNo}`}</span>
+                {honor.length > 0 && (
+                  <span className="field-hint">Final Honor +{honor.join(" + ")}</span>
+                )}
               </span>
               <span className="standing-points">{row.points} {row.points === 1 ? "point" : "points"}</span>
               {row.won && <span className="winner-tag">★ Winner</span>}
@@ -707,11 +728,35 @@ function MatchResults({ view, delivery, roomId, sessionId }: {
           and eliminated {mine.eliminations} {mine.eliminations === 1 ? "player" : "players"}.
         </p>
       )}
+      {delta && (
+        <section className="results-delta" aria-label="Your stats this match">
+          <h2>Your stats</h2>
+          <dl className="stats-grid results-delta-grid">
+            <div>
+              <dt>Games</dt>
+              <dd>{delta.before.games} → {delta.after.games}</dd>
+            </div>
+            <div>
+              <dt>Wins</dt>
+              <dd>{delta.before.wins} → {delta.after.wins}</dd>
+            </div>
+            <div>
+              <dt>Win rate</dt>
+              <dd>{percent(delta.before.winRate)} → {percent(delta.after.winRate)}</dd>
+            </div>
+          </dl>
+          {delta.awardValues.length > 0 ? (
+            <p className="field-hint">Final-round Honor: +{delta.awardValues.join(" + ")}</p>
+          ) : (
+            <p className="field-hint">No Honor from the final round.</p>
+          )}
+        </section>
+      )}
       <div className="room-actions">
         {view.legalActions.includes("REOPEN") ? (
           <button type="button" className="button primary" disabled={disabled}
-            onClick={() => command({ kind: "REOPEN", payload: {} })}>Back to lobby</button>
-        ) : <p className="field-hint">Waiting for the host to reopen the lobby.</p>}
+            onClick={() => command({ kind: "REOPEN", payload: {} })}>Open rematch lobby</button>
+        ) : <p className="field-hint">Waiting for the host to open the rematch lobby.</p>}
         {action.message && <p className="notice error" role="alert">{action.message}</p>}
         {action.uncertain && <button className="button secondary" type="button" disabled={delivery.reconnecting}
           onClick={action.retry}>Retry last action</button>}

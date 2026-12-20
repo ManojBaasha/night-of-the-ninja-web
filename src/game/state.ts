@@ -99,6 +99,8 @@ export type RecapSummary = {
   revealed: Record<SeatId, HouseId>;
   mastermind: SeatId | null;
   tokenCounts: Record<SeatId, number>;
+  /** Honor values awarded this reveal, keyed by seat. Empty seats omitted. */
+  awards: Record<SeatId, TokenValue[]>;
 };
 
 export type Phase =

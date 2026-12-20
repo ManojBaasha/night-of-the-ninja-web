@@ -23,6 +23,7 @@ import {
 } from "./manifest";
 import { decideAwards, drawToken, standings, victors } from "./score";
 import type { CompletedMatch, EffectFrame, LiveMatch, MatchState, Phase, RoundZones } from "./state";
+import type { TokenValue } from "./types";
 import {
   GameRuleError,
   MAX_SEATS,
@@ -348,12 +349,17 @@ function reveal(ctx: Ctx): CompletedMatch | null {
     s.stats[seat].rounds += 1;
     if (isAlive(s, seat)) s.stats[seat].survived += 1;
   }
+  const awards: Record<string, TokenValue[]> = {};
+  for (const seat of recipients) {
+    awards[seat] = (zones.awards[seat] ?? []).map((tokenId) => s.tokens.values[tokenId]);
+  }
   const summary = {
     outcome,
     recipients,
     revealed,
     mastermind,
     tokenCounts: Object.fromEntries(zones.ring.map((seat) => [seat, (s.tokens.owned[seat] ?? []).length])),
+    awards,
   };
   if (victors(s).length) return completeMatch(ctx, summary);
   s.phase = { kind: "recap", recap: summary, confirmed: Object.fromEntries(zones.ring.map((seat) => [seat, false])) };

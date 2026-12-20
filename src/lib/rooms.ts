@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { avatarSchema, invitationPath, usernameSchema } from "./identity";
-import { choiceSchema, privateSelfSchema, publicGameSchema, resultRowSchema } from "./play";
+import {
+  choiceSchema, finalRecapSchema, privateSelfSchema, publicGameSchema, resultRowSchema, statsDeltaSchema,
+} from "./play";
 
 export const inviteAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -87,6 +89,8 @@ export const roomViewSchema = z.strictObject({
     }).nullable(),
     game: publicGameSchema.nullable(),
     results: z.array(resultRowSchema).nullable(),
+    finalRecap: finalRecapSchema.nullable(),
+    statsDelta: statsDeltaSchema.nullable(),
   }),
   privateSelf: privateSelfSchema.nullable(),
   legalActions: z.array(actionSchema),

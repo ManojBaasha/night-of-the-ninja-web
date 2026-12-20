@@ -482,6 +482,17 @@ button, label:has(input[type="radio"]) { cursor: pointer; }
 .standing-name { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .standing-points { font-weight: 750; }
 .winner-tag { grid-column: 3 / -1; color: var(--teal-dark); font-size: .8rem; font-weight: 750; }
+.results-recap, .results-delta {
+  display: grid;
+  gap: .4rem;
+  padding: .75rem .85rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: #fffcf5;
+}
+.results-recap p, .results-delta p, .results-self { margin: 0; }
+.results-delta h2 { margin: 0; font-size: 1.05rem; }
+.results-delta-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 .profile, .leaderboard { display: grid; gap: 1rem; }
 .lede { color: var(--muted); margin: 0 0 .4rem; }
