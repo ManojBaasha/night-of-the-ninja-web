@@ -1,6 +1,6 @@
 # Implementation handoff
 
-Current state is milestone 5 complete on branch `cursor/milestone-5-private-play-5b44`. Gates 1–5 pass against local Supabase, the pure engine campaign and the production build, including B1 in four Chrome contexts through visible results. Physical-device checks remain pending. Milestone 6 (results UI and release checks, B2–B6) is next. Do not deploy.
+Current state is milestone 5 complete on `main` (`084e385`, merged from [#2](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/2); [#1](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/1) closed as superseded). Gates 1–5 pass against local Supabase, the pure engine campaign and the production build, including B1 in four Chrome contexts through visible results. Physical-device checks remain pending. Milestone 6 (results UI and release checks, B2–B6) is next. Do not deploy.
 
 | Milestone | Deliverable | Entry condition |
 |---|---|---|
@@ -362,3 +362,7 @@ Re-ran the cumulative automated gates on `8b2c5c6` against the same local Supaba
 | `SIM_SEATS=4 SIM_SEED=0 pnpm test:sim` | Exit 0 (smoke after M5) |
 
 Confirmed `private.results` exists, private-only Realtime remains enabled, and `src/server/game/adapter.ts` is `server-only`.
+
+### 2026-12-19 · Merged to main
+
+Merged PR #2 into `main` as `084e385` (America/Los_Angeles evening). PR #1 closed as superseded (its Milestone 4 commit is already in #2). No further code changes in this pass. Next authorized work is [milestone 6](prompts/06.md). Do not deploy.
