@@ -15,6 +15,7 @@ interface GameTableProps {
   error: string | null;
   onAction: (action: GameAction) => void;
   onOpenGuidebook: () => void;
+  onOpenSeatMenu: () => void;
   onReturnHome: () => void;
   initialExplainCard?: NinjaCard | null;
 }
@@ -26,6 +27,7 @@ export function GameTable({
   error,
   onAction,
   onOpenGuidebook,
+  onOpenSeatMenu,
   onReturnHome,
   initialExplainCard = null,
 }: GameTableProps) {
@@ -141,6 +143,14 @@ export function GameTable({
             className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-[0.7rem] font-semibold text-amber-200 hover:bg-stone-800"
           >
             Intel ({self?.knowledge.length ?? 0})
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenSeatMenu}
+            className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-[0.7rem] font-semibold text-sky-200 hover:bg-stone-800"
+          >
+            Seat
           </button>
 
           <button

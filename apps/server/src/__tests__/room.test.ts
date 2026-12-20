@@ -7,10 +7,13 @@ import type {
   GameAction,
   PlayerGameView,
   ServerMessage,
+  WaitingGuestInfo,
 } from '@notn/shared';
 import {
+  generateRejoinCode,
   generateRoomCode,
   isValidRoomCode,
+  normalizeRejoinCode,
   normalizeRoomCode,
 } from '../room-code.js';
 import {
@@ -51,6 +54,8 @@ class MockSocket implements RoomConnection {
   public parsedMessages: ServerMessage[] = [];
   public latestView: PlayerGameView | null = null;
   public playerId: string | null = null;
+  public rejoinCode: string | null = null;
+  public waitingGuests: WaitingGuestInfo[] = [];
 
   constructor(public readonly id: string) {}
 
@@ -60,8 +65,11 @@ class MockSocket implements RoomConnection {
     this.parsedMessages.push(parsed);
     if (parsed.type === 'WELCOME') {
       this.playerId = parsed.playerId;
+      this.rejoinCode = parsed.rejoinCode;
     } else if (parsed.type === 'STATE') {
       this.latestView = parsed.view;
+    } else if (parsed.type === 'HOST_ROSTER') {
+      this.waitingGuests = parsed.waitingGuests;
     }
   }
 
@@ -108,15 +116,40 @@ class TestRoomHarness {
     this.host = this.createHost();
   }
 
-  async connect(sessionToken: string, name?: string): Promise<MockSocket> {
+  async connect(
+    sessionToken: string,
+    name?: string,
+    rejoinCode?: string,
+  ): Promise<MockSocket> {
     const sock = new MockSocket(`conn-${this.sockSeq++}`);
     this.sockets.set(sock.id, sock);
     await this.host.onConnect(sock);
     await this.host.onMessage(
       sock,
-      JSON.stringify({ type: 'HELLO', sessionToken, ...(name ? { name } : {}) }),
+      JSON.stringify({
+        type: 'HELLO',
+        sessionToken,
+        ...(name ? { name } : {}),
+        ...(rejoinCode ? { rejoinCode } : {}),
+      }),
     );
     return sock;
+  }
+
+  async sendReassignSeat(
+    sock: MockSocket,
+    targetPlayerId: string,
+    targetConnectionId: string,
+  ): Promise<void> {
+    this.clock += 50;
+    await this.host.onMessage(
+      sock,
+      JSON.stringify({
+        type: 'REASSIGN_SEAT',
+        targetPlayerId,
+        targetConnectionId,
+      }),
+    );
   }
 
   async disconnect(sock: MockSocket): Promise<void> {
@@ -375,8 +408,21 @@ function assertWirePayloadHasNoLeaks(
   rawPayload: string,
   state: GameState,
   viewerId: string | null,
+  rejoinCodesByCode: Readonly<Record<string, string>>,
 ): void {
+  // Never leak ANY other player's private rejoin code on ANY message type!
+  for (const [code, ownerId] of Object.entries(rejoinCodesByCode)) {
+    if (ownerId !== viewerId && rawPayload.includes(code)) {
+      throw new Error(
+        `Wire payload leaked private rejoinCode of ${ownerId} to viewer=${String(viewerId)}`,
+      );
+    }
+  }
+
   const msg = JSON.parse(rawPayload) as ServerMessage;
+  if (msg.type === 'HOST_ROSTER' && viewerId !== state.hostId) {
+    throw new Error(`HOST_ROSTER sent to non-host viewer=${String(viewerId)}`);
+  }
   if (msg.type !== 'STATE') return;
   const view = msg.view;
 
@@ -469,6 +515,10 @@ describe('Room Code Utilities', () => {
     }
     expect(normalizeRoomCode(' ab-12cd ')).toBe('ABCD');
     expect(isValidRoomCode('AB12')).toBe(false);
+
+    const rejoin = generateRejoinCode();
+    expect(rejoin).toHaveLength(6);
+    expect(normalizeRejoinCode(' k7m-4qp ')).toBe('K7M4QP');
   });
 });
 
@@ -644,69 +694,233 @@ describe('RoomHost Server Integration', () => {
     expect(finalView.finalStandings).toHaveLength(5);
   });
 
-  it('wire-level leak test: no raw WebSocket message ever leaks another player hidden data across 25 full games', async () => {
-    let totalWireMessagesChecked = 0;
+  it('supports taking over a seat from another device via private rejoin code (dropping old connection) and never leaks codes to others', async () => {
+    const harness = new TestRoomHarness('REJN', 303);
+    const s1 = await harness.connect('tok-1', 'Alice');
+    const s2 = await harness.connect('tok-2', 'Bob');
+    const s3 = await harness.connect('tok-3', 'Cara');
+    const s4 = await harness.connect('tok-4', 'Dan');
+    const spec = await harness.connect('tok-spec');
 
-    for (let g = 0; g < 25; g++) {
-      const playerCount = 4 + (g % 5); // 4..8 players
-      const harness = new TestRoomHarness(`W${String(g).padStart(3, '0')}`, 5_000 + g);
-      const clients: MockSocket[] = [];
-      for (let i = 0; i < playerCount; i++) {
-        clients.push(await harness.connect(`tok-${g}-${i}`, `P${i + 1}`));
-      }
-      const spectator = await harness.connect(`tok-spec-${g}`);
-      const allSockets = [...clients, spectator];
-      const checkedCount = new Map<string, number>();
+    expect(s2.rejoinCode).toMatch(/^[A-Z0-9]{6}$/);
+    expect(spec.rejoinCode).toBeNull();
 
-      const auditNewWireMessages = () => {
-        const authState = harness.host.getAuthoritativeState();
-        for (const sock of allSockets) {
-          const prev = checkedCount.get(sock.id) ?? 0;
-          for (let i = prev; i < sock.rawMessages.length; i++) {
-            assertWirePayloadHasNoLeaks(sock.rawMessages[i]!, authState, sock.playerId);
-            totalWireMessagesChecked++;
-          }
-          checkedCount.set(sock.id, sock.rawMessages.length);
-        }
-      };
+    // Start game and enter Draft so Bob has a secret House and draft pack
+    await harness.sendAction(s1, {
+      type: 'START_GAME',
+      playerId: s1.playerId!,
+      stepId: s1.latestView!.stepId,
+    });
+    await harness.triggerAlarm(); // HOUSE_VIEW -> DRAFT_PICK_1
 
-      await harness.sendAction(clients[0]!, {
-        type: 'START_GAME',
-        playerId: clients[0]!.playerId!,
-        stepId: clients[0]!.latestView!.stepId,
-      });
-      auditNewWireMessages();
+    const bobOriginalId = s2.playerId!;
+    const bobOriginalCode = s2.rejoinCode!;
+    const bobHouse = s2.latestView!.self!.seenHouseCard;
+    const bobPack = s2.latestView!.self!.draftPack;
 
-      let botSeed = 9_000 + g * 19;
-      let steps = 0;
-      while (clients[0]!.latestView!.phase !== 'GAME_OVER') {
-        expect(steps).toBeLessThan(1_200);
-        if (clients[0]!.latestView!.prompt?.kind === 'PHASE_BEAT') {
-          await harness.triggerAlarm();
-        } else {
-          let acted = false;
-          for (const client of clients) {
-            const picked = chooseBotActionFromSocketView(
-              client.latestView!,
-              client.playerId!,
-              botSeed,
-            );
-            if (picked) {
-              botSeed = picked.nextSeed;
-              await harness.sendAction(client, picked.action);
-              acted = true;
-              break;
-            }
-          }
-          if (!acted) {
-            await harness.triggerAlarm();
-          }
-        }
-        auditNewWireMessages();
-        steps++;
+    // Verify Bob's rejoin code NEVER appeared in any other player's or spectator's wire payloads
+    for (const other of [s1, s3, s4, spec]) {
+      for (const raw of other.rawMessages) {
+        expect(raw).not.toContain(bobOriginalCode);
       }
     }
 
-    expect(totalWireMessagesChecked).toBeGreaterThan(5_000);
+    // Invalid rejoin code rejected
+    const badDev = await harness.connect('tok-bad', undefined, 'ZZZZZZ');
+    expect(badDev.parsedMessages.at(-1)).toMatchObject({
+      type: 'ERROR',
+      code: 'INVALID_REJOIN_CODE',
+    });
+
+    // New device takes over Bob's seat using formatted lowercase+hyphen code!
+    const formattedCode = `${bobOriginalCode.slice(0, 3).toLowerCase()}-${bobOriginalCode.slice(3).toLowerCase()}`;
+    const bobNewPhone = await harness.connect('tok-bob-new-phone', undefined, formattedCode);
+
+    // Old connection is dropped with REPLACED
+    expect(s2.closed).toBe(true);
+    expect(s2.parsedMessages.some((m) => m.type === 'REPLACED')).toBe(true);
+
+    // New phone has Bob's exact seat, secret House, draft pack, and a rotated fresh rejoin code
+    expect(bobNewPhone.playerId).toBe(bobOriginalId);
+    expect(bobNewPhone.rejoinCode).toMatch(/^[A-Z0-9]{6}$/);
+    expect(bobNewPhone.rejoinCode).not.toBe(bobOriginalCode);
+    expect(bobNewPhone.latestView!.self!.seenHouseCard).toEqual(bobHouse);
+    expect(bobNewPhone.latestView!.self!.draftPack).toEqual(bobPack);
+
+    // Old rejoin code is now invalid, and old sessionToken no longer owns Bob's seat
+    const staleCodeAttempt = await harness.connect('tok-stale', undefined, bobOriginalCode);
+    expect(staleCodeAttempt.parsedMessages.at(-1)).toMatchObject({
+      type: 'ERROR',
+      code: 'INVALID_REJOIN_CODE',
+    });
+    const oldTokenReconnect = await harness.connect('tok-2');
+    expect(oldTokenReconnect.playerId).toBeNull(); // Demoted to spectator!
+
+    // New phone can legally act for Bob
+    await harness.sendAction(bobNewPhone, {
+      type: 'DRAFT_PICK',
+      playerId: bobOriginalId,
+      cardId: bobPack![0]!.id,
+      stepId: bobNewPhone.latestView!.stepId,
+    });
+    expect(bobNewPhone.latestView!.prompt).toMatchObject({
+      kind: 'DRAFT_PICK',
+      alreadyPicked: true,
+    });
   });
+
+  it('allows the host to reassign a disconnected seat to a new connection', async () => {
+    const harness = new TestRoomHarness('REAS', 404);
+    const s1 = await harness.connect('tok-1', 'HostAlice');
+    const s2 = await harness.connect('tok-2', 'Bob');
+    const s3 = await harness.connect('tok-3', 'Cara');
+    const s4 = await harness.connect('tok-4', 'Dan');
+
+    await harness.sendAction(s1, {
+      type: 'START_GAME',
+      playerId: s1.playerId!,
+      stepId: s1.latestView!.stepId,
+    });
+    await harness.triggerAlarm(); // HOUSE_VIEW -> DRAFT_PICK_1
+
+    const bobId = s2.playerId!;
+    const bobHouse = s2.latestView!.self!.seenHouseCard;
+    const bobPack = s2.latestView!.self!.draftPack!;
+
+    // Bob's new device opens the room link mid-game -> waiting guest
+    const bobBorrowedPhone = await harness.connect('tok-borrowed', 'Bob New Phone');
+    expect(bobBorrowedPhone.playerId).toBeNull();
+    expect(s1.waitingGuests).toEqual([
+      { connectionId: bobBorrowedPhone.id, name: 'Bob New Phone' },
+    ]);
+    // Non-hosts never receive HOST_ROSTER
+    expect(s3.waitingGuests).toEqual([]);
+
+    // Host cannot reassign while Bob is STILL connected
+    await harness.sendReassignSeat(s1, bobId, bobBorrowedPhone.id);
+    expect(s1.parsedMessages.at(-1)).toMatchObject({
+      type: 'ERROR',
+      code: 'SEAT_STILL_CONNECTED',
+    });
+
+    // Bob disconnects
+    await harness.disconnect(s2);
+    expect(
+      s1.latestView!.players.find((p) => p.id === bobId)!.connected,
+    ).toBe(false);
+
+    // Non-host cannot reassign
+    await harness.sendReassignSeat(s3, bobId, bobBorrowedPhone.id);
+    expect(s3.parsedMessages.at(-1)).toMatchObject({
+      type: 'ERROR',
+      code: 'NOT_HOST',
+    });
+
+    // Host reassigns Bob's disconnected seat to Bob's borrowed phone!
+    await harness.sendReassignSeat(s1, bobId, bobBorrowedPhone.id);
+
+    expect(bobBorrowedPhone.playerId).toBe(bobId);
+    expect(bobBorrowedPhone.rejoinCode).toMatch(/^[A-Z0-9]{6}$/);
+    expect(bobBorrowedPhone.latestView!.self!.seenHouseCard).toEqual(bobHouse);
+    expect(bobBorrowedPhone.latestView!.self!.draftPack).toEqual(bobPack);
+    expect(
+      s1.latestView!.players.find((p) => p.id === bobId)!.connected,
+    ).toBe(true);
+    expect(s1.waitingGuests).toEqual([]);
+
+    // Borrowed phone can immediately act for Bob
+    await harness.sendAction(bobBorrowedPhone, {
+      type: 'DRAFT_PICK',
+      playerId: bobId,
+      cardId: bobPack[0]!.id,
+      stepId: bobBorrowedPhone.latestView!.stepId,
+    });
+    expect(bobBorrowedPhone.latestView!.prompt).toMatchObject({
+      kind: 'DRAFT_PICK',
+      alreadyPicked: true,
+    });
+    expect(s4.latestView!.phase).toBe('DRAFT_PICK_1');
+  });
+
+  it(
+    'wire-level leak test: no raw WebSocket message ever leaks another player hidden data or rejoin code across 4 to 11 players (24 full games)',
+    async () => {
+      let totalWireMessagesChecked = 0;
+      const testedPlayerCounts = new Set<number>();
+
+      for (let g = 0; g < 24; g++) {
+        const playerCount = 4 + (g % 8); // Covers ALL 4, 5, 6, 7, 8, 9, 10, 11 players (3 games each!)
+        testedPlayerCounts.add(playerCount);
+
+        const harness = new TestRoomHarness(`W${String(g).padStart(3, '0')}`, 5_000 + g);
+        const clients: MockSocket[] = [];
+        for (let i = 0; i < playerCount; i++) {
+          clients.push(await harness.connect(`tok-${g}-${i}`, `P${i + 1}`));
+        }
+        const spectator = await harness.connect(`tok-spec-${g}`);
+        const allSockets = [...clients, spectator];
+        const checkedCount = new Map<string, number>();
+
+        const auditNewWireMessages = () => {
+          const authState = harness.host.getAuthoritativeState();
+          const rejoinMap = harness.host.getRejoinCodeMapForTest();
+          for (const sock of allSockets) {
+            const prev = checkedCount.get(sock.id) ?? 0;
+            for (let i = prev; i < sock.rawMessages.length; i++) {
+              assertWirePayloadHasNoLeaks(
+                sock.rawMessages[i]!,
+                authState,
+                sock.playerId,
+                rejoinMap,
+              );
+              totalWireMessagesChecked++;
+            }
+            checkedCount.set(sock.id, sock.rawMessages.length);
+          }
+        };
+
+        await harness.sendAction(clients[0]!, {
+          type: 'START_GAME',
+          playerId: clients[0]!.playerId!,
+          stepId: clients[0]!.latestView!.stepId,
+        });
+        auditNewWireMessages();
+
+        let botSeed = 9_000 + g * 19;
+        let steps = 0;
+        while (clients[0]!.latestView!.phase !== 'GAME_OVER') {
+          expect(steps).toBeLessThan(1_500);
+          if (clients[0]!.latestView!.prompt?.kind === 'PHASE_BEAT') {
+            await harness.triggerAlarm();
+          } else {
+            let acted = false;
+            for (const client of clients) {
+              const picked = chooseBotActionFromSocketView(
+                client.latestView!,
+                client.playerId!,
+                botSeed,
+              );
+              if (picked) {
+                botSeed = picked.nextSeed;
+                await harness.sendAction(client, picked.action);
+                acted = true;
+                break;
+              }
+            }
+            if (!acted) {
+              await harness.triggerAlarm();
+            }
+          }
+          auditNewWireMessages();
+          steps++;
+        }
+      }
+
+      expect(Array.from(testedPlayerCounts).sort((a, b) => a - b)).toEqual([
+        4, 5, 6, 7, 8, 9, 10, 11,
+      ]);
+      expect(totalWireMessagesChecked).toBeGreaterThan(10_000);
+    },
+    60_000,
+  );
 });

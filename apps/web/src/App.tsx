@@ -3,6 +3,7 @@ import { GameTable } from './components/GameTable.js';
 import { GuidebookModal } from './components/GuidebookModal.js';
 import { HomeScreen } from './components/HomeScreen.js';
 import { LobbyScreen } from './components/LobbyScreen.js';
+import { SeatMenuModal } from './components/SeatMenuModal.js';
 import { useGameRoom } from './hooks/useGameRoom.js';
 import { getDemoFixture } from './lib/demo-views.js';
 import {
@@ -19,26 +20,34 @@ export function App() {
 
   const [playerName, setPlayerName] = useState<string>(() => getSavedPlayerName());
   const [roomCode, setRoomCode] = useState<string | null>(() => {
-    // Only auto-connect to a room URL if the player already saved a name (or is reconnecting)
     const fromUrl = getRoomCodeFromUrl();
     return fromUrl && getSavedPlayerName() ? fromUrl : null;
   });
+  const [initialRejoinCode, setInitialRejoinCode] = useState<string | null>(null);
   const [prefillCode] = useState<string>(() => getRoomCodeFromUrl() ?? '');
   const [guidebookOpen, setGuidebookOpen] = useState<boolean>(
     () => Boolean(demoFixture?.openGuidebook),
   );
+  const [seatMenuOpen, setSeatMenuOpen] = useState(false);
 
-  const room = useGameRoom(demoFixture ? null : roomCode, playerName);
+  const room = useGameRoom(
+    demoFixture ? null : roomCode,
+    playerName,
+    initialRejoinCode,
+  );
 
-  const handleEnterRoom = (code: string, name: string) => {
+  const handleEnterRoom = (code: string, name: string, rejoinCode?: string) => {
     savePlayerName(name);
     setPlayerName(name);
+    setInitialRejoinCode(rejoinCode ?? null);
     setRoomCode(code);
     setRoomCodeInUrl(code);
   };
 
   const handleLeaveHome = () => {
     setRoomCode(null);
+    setInitialRejoinCode(null);
+    setSeatMenuOpen(false);
     setRoomCodeInUrl(null);
   };
 
@@ -53,6 +62,7 @@ export function App() {
             error={null}
             onAction={() => {}}
             onOpenGuidebook={() => setGuidebookOpen(true)}
+            onOpenSeatMenu={() => setSeatMenuOpen(true)}
             onLeaveHome={() => {}}
           />
         ) : (
@@ -63,6 +73,7 @@ export function App() {
             error={null}
             onAction={() => {}}
             onOpenGuidebook={() => setGuidebookOpen(true)}
+            onOpenSeatMenu={() => setSeatMenuOpen(true)}
             onReturnHome={() => {}}
             initialExplainCard={demoFixture.explainCard ?? null}
           />
@@ -71,17 +82,33 @@ export function App() {
           open={guidebookOpen}
           onClose={() => setGuidebookOpen(false)}
         />
+        <SeatMenuModal
+          open={seatMenuOpen}
+          onClose={() => setSeatMenuOpen(false)}
+          roomCode={demoFixture.view.roomCode}
+          playerId={demoFixture.playerId}
+          isHost={demoFixture.view.hostId === demoFixture.playerId}
+          rejoinCode="K7M4QP"
+          players={demoFixture.view.players}
+          waitingGuests={[]}
+          onClaimWithRejoinCode={() => {}}
+          onReassignSeat={() => {}}
+        />
       </>
     );
   }
 
-  // Kicked notice
-  if (room.kickedReason) {
+  // Kicked or replaced-by-another-device notice
+  if (room.kickedReason || room.replacedReason) {
     return (
       <div className="safe-shell flex flex-col items-center justify-center px-4 text-center">
         <div className="max-w-sm space-y-4 rounded-2xl border border-rose-500/40 bg-stone-950 p-6 shadow-2xl">
-          <h1 className="text-lg font-bold text-rose-200">Removed from Room</h1>
-          <p className="text-sm text-stone-300">{room.kickedReason}</p>
+          <h1 className="text-lg font-bold text-rose-200">
+            {room.kickedReason ? 'Removed from Room' : 'Seat Moved to Another Device'}
+          </h1>
+          <p className="text-sm text-stone-300">
+            {room.kickedReason ?? room.replacedReason}
+          </p>
           <button
             type="button"
             onClick={handleLeaveHome}
@@ -146,6 +173,7 @@ export function App() {
           error={room.error}
           onAction={room.sendAction}
           onOpenGuidebook={() => setGuidebookOpen(true)}
+          onOpenSeatMenu={() => setSeatMenuOpen(true)}
           onLeaveHome={handleLeaveHome}
         />
       ) : (
@@ -156,12 +184,25 @@ export function App() {
           error={room.error}
           onAction={room.sendAction}
           onOpenGuidebook={() => setGuidebookOpen(true)}
+          onOpenSeatMenu={() => setSeatMenuOpen(true)}
           onReturnHome={handleLeaveHome}
         />
       )}
       <GuidebookModal
         open={guidebookOpen}
         onClose={() => setGuidebookOpen(false)}
+      />
+      <SeatMenuModal
+        open={seatMenuOpen}
+        onClose={() => setSeatMenuOpen(false)}
+        roomCode={room.view.roomCode}
+        playerId={room.playerId}
+        isHost={room.playerId !== null && room.view.hostId === room.playerId}
+        rejoinCode={room.rejoinCode}
+        players={room.view.players}
+        waitingGuests={room.waitingGuests}
+        onClaimWithRejoinCode={room.claimSeatWithRejoinCode}
+        onReassignSeat={room.reassignSeat}
       />
     </>
   );

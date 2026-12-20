@@ -4,7 +4,7 @@ import { TableBackground } from './TableBackground.js';
 interface HomeScreenProps {
   initialName: string;
   initialRoomCode?: string;
-  onEnterRoom: (roomCode: string, name: string) => void;
+  onEnterRoom: (roomCode: string, name: string, rejoinCode?: string) => void;
   onOpenGuidebook: () => void;
 }
 
@@ -16,6 +16,8 @@ export function HomeScreen({
 }: HomeScreenProps) {
   const [name, setName] = useState(initialName);
   const [roomCode, setRoomCode] = useState(initialRoomCode);
+  const [showRejoin, setShowRejoin] = useState(false);
+  const [rejoinCode, setRejoinCode] = useState('');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,6 +55,22 @@ export function HomeScreen({
     }
     setError(null);
     onEnterRoom(cleanCode, trimmed);
+  };
+
+  const handleRejoin = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanRoom = roomCode.trim().toUpperCase().replace(/[^A-Z]/g, '');
+    const cleanRejoin = rejoinCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (cleanRoom.length !== 4) {
+      setError('Enter the 4-letter room code above first.');
+      return;
+    }
+    if (cleanRejoin.length < 4) {
+      setError('Enter your 6-character private rejoin code.');
+      return;
+    }
+    setError(null);
+    onEnterRoom(cleanRoom, name.trim() || 'Player', cleanRejoin);
   };
 
   return (
@@ -130,6 +148,40 @@ export function HomeScreen({
             Join Room
           </button>
         </form>
+
+        <div className="space-y-2 pt-1 text-center">
+          <button
+            type="button"
+            onClick={() => setShowRejoin((v) => !v)}
+            className="text-xs font-semibold text-stone-400 underline hover:text-amber-300"
+          >
+            {showRejoin ? 'Hide rejoin code form' : 'Switching devices? Rejoin with seat code'}
+          </button>
+
+          {showRejoin && (
+            <form onSubmit={handleRejoin} className="flex gap-2 pt-1">
+              <input
+                type="text"
+                value={rejoinCode}
+                maxLength={7}
+                onChange={(e) =>
+                  setRejoinCode(
+                    e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''),
+                  )
+                }
+                placeholder="Rejoin: ABC-234"
+                aria-label="Private rejoin code"
+                className="flex-1 rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 font-mono text-xs font-bold uppercase tracking-widest text-amber-200 placeholder:text-stone-600 focus:border-amber-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-bold text-stone-950 hover:bg-sky-400"
+              >
+                Take Seat
+              </button>
+            </form>
+          )}
+        </div>
 
         <div className="flex justify-center pt-1">
           <button

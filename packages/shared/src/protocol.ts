@@ -161,10 +161,17 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('HELLO'),
     sessionToken: z.string().min(1).max(128),
     name: z.string().trim().min(1).max(32).optional(),
+    /** Optional 6-char private rejoin code to take over an existing seat on a new device */
+    rejoinCode: z.string().trim().min(1).max(16).optional(),
   }),
   z.object({
     type: z.literal('ACTION'),
     action: GameActionSchema,
+  }),
+  z.object({
+    type: z.literal('REASSIGN_SEAT'),
+    targetPlayerId: z.string().min(1),
+    targetConnectionId: z.string().min(1),
   }),
   z.object({
     type: z.literal('PING'),
@@ -173,16 +180,28 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
+export interface WaitingGuestInfo {
+  connectionId: string;
+  name: string;
+}
+
 export interface ServerWelcomeMessage {
   type: 'WELCOME';
   playerId: string | null;
   sessionToken: string;
   roomCode: string;
+  /** Private rejoin code for THIS seat only (null for spectators; never broadcast to others) */
+  rejoinCode: string | null;
 }
 
 export interface ServerStateMessage {
   type: 'STATE';
   view: import('./view.js').PlayerGameView;
+}
+
+export interface ServerHostRosterMessage {
+  type: 'HOST_ROSTER';
+  waitingGuests: WaitingGuestInfo[];
 }
 
 export interface ServerErrorMessage {
@@ -196,6 +215,11 @@ export interface ServerKickedMessage {
   reason: string;
 }
 
+export interface ServerReplacedMessage {
+  type: 'REPLACED';
+  reason: string;
+}
+
 export interface ServerPongMessage {
   type: 'PONG';
   serverTime: number;
@@ -204,6 +228,8 @@ export interface ServerPongMessage {
 export type ServerMessage =
   | ServerWelcomeMessage
   | ServerStateMessage
+  | ServerHostRosterMessage
   | ServerErrorMessage
   | ServerKickedMessage
+  | ServerReplacedMessage
   | ServerPongMessage;

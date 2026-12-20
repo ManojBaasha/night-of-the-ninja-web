@@ -9,6 +9,7 @@ interface LobbyScreenProps {
   error: string | null;
   onAction: (action: GameAction) => void;
   onOpenGuidebook: () => void;
+  onOpenSeatMenu: () => void;
   onLeaveHome: () => void;
 }
 
@@ -18,6 +19,7 @@ export function LobbyScreen({
   error,
   onAction,
   onOpenGuidebook,
+  onOpenSeatMenu,
   onLeaveHome,
 }: LobbyScreenProps) {
   const [copied, setCopied] = useState(false);
@@ -57,6 +59,13 @@ export function LobbyScreen({
               className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/25"
             >
               {copied ? 'Link Copied!' : 'Copy Join Link'}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenSeatMenu}
+              className="rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-semibold text-sky-200 hover:bg-stone-800"
+            >
+              Seat Code
             </button>
             <button
               type="button"
