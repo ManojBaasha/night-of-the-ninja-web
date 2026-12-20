@@ -29,6 +29,11 @@ export const GameActionSchema = z.discriminatedUnion('type', [
     playerId: z.string().min(1),
   }),
   z.object({
+    type: z.literal('KICK_PLAYER'),
+    playerId: z.string().min(1),
+    targetPlayerId: z.string().min(1),
+  }),
+  z.object({
     type: z.literal('SET_CONNECTION'),
     playerId: z.string().min(1),
     connected: z.boolean(),
@@ -150,3 +155,55 @@ export const GameActionSchema = z.discriminatedUnion('type', [
 
 export type GameAction = z.infer<typeof GameActionSchema>;
 export type RoomSettingsPatch = z.infer<typeof RoomSettingsPatchSchema>;
+
+export const ClientMessageSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('HELLO'),
+    sessionToken: z.string().min(1).max(128),
+    name: z.string().trim().min(1).max(32).optional(),
+  }),
+  z.object({
+    type: z.literal('ACTION'),
+    action: GameActionSchema,
+  }),
+  z.object({
+    type: z.literal('PING'),
+  }),
+]);
+
+export type ClientMessage = z.infer<typeof ClientMessageSchema>;
+
+export interface ServerWelcomeMessage {
+  type: 'WELCOME';
+  playerId: string | null;
+  sessionToken: string;
+  roomCode: string;
+}
+
+export interface ServerStateMessage {
+  type: 'STATE';
+  view: import('./view.js').PlayerGameView;
+}
+
+export interface ServerErrorMessage {
+  type: 'ERROR';
+  code: string;
+  message: string;
+}
+
+export interface ServerKickedMessage {
+  type: 'KICKED';
+  reason: string;
+}
+
+export interface ServerPongMessage {
+  type: 'PONG';
+  serverTime: number;
+}
+
+export type ServerMessage =
+  | ServerWelcomeMessage
+  | ServerStateMessage
+  | ServerErrorMessage
+  | ServerKickedMessage
+  | ServerPongMessage;

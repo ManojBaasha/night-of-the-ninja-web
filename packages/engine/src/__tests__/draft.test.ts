@@ -144,4 +144,43 @@ describe('Round Setup and Simultaneous Ninja Draft', () => {
     // PublicPlayerView must not leak which player locked in
     expect('hasSubmitted' in p2View.players[0]!).toBe(false);
   });
+
+  it('allows only the host to kick players in the lobby and re-indexes seats', () => {
+    let state = createStartedGame(4, 15);
+    // Cannot kick once game started
+    expect(
+      applyAction(state, { type: 'KICK_PLAYER', playerId: 'p1', targetPlayerId: 'p2' }).ok,
+    ).toBe(false);
+
+    // Fresh lobby test
+    let lobby = applyActionOrThrow(
+      applyActionOrThrow(
+        applyActionOrThrow(
+          { ...state, phase: 'LOBBY', round: null, players: [], hostId: null },
+          { type: 'JOIN_PLAYER', playerId: 'h1', name: 'Host' },
+        ),
+        { type: 'JOIN_PLAYER', playerId: 'g1', name: 'Guest 1' },
+      ),
+      { type: 'JOIN_PLAYER', playerId: 'g2', name: 'Guest 2' },
+    );
+
+    // Non-host cannot kick
+    expect(
+      applyAction(lobby, { type: 'KICK_PLAYER', playerId: 'g1', targetPlayerId: 'g2' }).ok,
+    ).toBe(false);
+    // Host cannot kick self
+    expect(
+      applyAction(lobby, { type: 'KICK_PLAYER', playerId: 'h1', targetPlayerId: 'h1' }).ok,
+    ).toBe(false);
+    // Host kicks g1 -> seats re-indexed
+    lobby = applyActionOrThrow(lobby, {
+      type: 'KICK_PLAYER',
+      playerId: 'h1',
+      targetPlayerId: 'g1',
+    });
+    expect(lobby.players.map((p) => ({ id: p.id, seat: p.seat }))).toEqual([
+      { id: 'h1', seat: 0 },
+      { id: 'g2', seat: 1 },
+    ]);
+  });
 });

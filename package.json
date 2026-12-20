@@ -8,9 +8,13 @@
     "apps/*"
   ],
   "scripts": {
+    "dev:server": "npm --workspace @notn/server run dev",
+    "dev:web": "npm --workspace @notn/web run dev",
+    "build": "npm --workspace @notn/web run build",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc -b packages/shared packages/engine"
+    "test:e2e": "npm --workspace @notn/web run test:e2e",
+    "typecheck": "tsc -b packages/shared packages/engine apps/server apps/web"
   },
   "devDependencies": {
     "typescript": "^5.7.3",

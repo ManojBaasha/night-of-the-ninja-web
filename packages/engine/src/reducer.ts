@@ -316,6 +316,34 @@ export function applyAction(
       return { ok: true, state };
     }
 
+    case 'KICK_PLAYER': {
+      if (state.phase !== 'LOBBY') {
+        return {
+          ok: false,
+          code: 'GAME_ALREADY_STARTED',
+          error: 'Players can only be kicked in the lobby.',
+        };
+      }
+      if (state.hostId !== action.playerId) {
+        return { ok: false, code: 'NOT_HOST', error: 'Only the host can kick players.' };
+      }
+      if (action.targetPlayerId === action.playerId) {
+        return { ok: false, code: 'CANNOT_KICK_SELF', error: 'Host cannot kick themselves.' };
+      }
+      const idx = state.players.findIndex((p) => p.id === action.targetPlayerId);
+      if (idx === -1) {
+        return { ok: false, code: 'UNKNOWN_PLAYER', error: 'Target player not found.' };
+      }
+      const [kicked] = state.players.splice(idx, 1);
+      state.players.forEach((p, i) => {
+        p.seat = i;
+      });
+      if (kicked) {
+        appendLog(state, nowMs, `${kicked.name} was removed from the lobby by the host.`);
+      }
+      return { ok: true, state };
+    }
+
     case 'UPDATE_SETTINGS': {
       if (state.phase !== 'LOBBY') {
         return { ok: false, code: 'INVALID_PHASE', error: 'Settings can only change in lobby.' };
