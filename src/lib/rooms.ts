@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { gameActionSchema } from "@/game/actions";
+import { playerViewSchema } from "@/game/view-schema";
 import { avatarSchema, invitationPath, usernameSchema } from "./identity";
 
 export const inviteAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -41,6 +43,8 @@ export const roomCommandSchema = z.discriminatedUnion("kind", [
   commandEnvelope.extend({ kind: z.literal("READY"), payload: z.strictObject({ ready: z.boolean() }) }),
   commandEnvelope.extend({ kind: z.literal("START"), payload: emptyPayload }),
   commandEnvelope.extend({ kind: z.literal("LEAVE"), payload: emptyPayload }),
+  commandEnvelope.extend({ kind: z.literal("GAME"), payload: gameActionSchema }),
+  commandEnvelope.extend({ kind: z.literal("REOPEN"), payload: emptyPayload }),
   commandEnvelope.extend({ kind: z.literal("FORFEIT"), payload: emptyPayload }),
   commandEnvelope.extend({
     kind: z.literal("RETIRE_VOTE"), payload: z.strictObject({ targetId: z.uuid(), yes: z.boolean() }),
@@ -51,7 +55,7 @@ export const roomCommandSchema = z.discriminatedUnion("kind", [
 ]);
 
 export const roomStatusSchema = z.enum(["lobby", "playing", "results", "closed"]);
-const actionSchema = z.enum(["READY", "START", "LEAVE", "FORFEIT", "RETIRE_VOTE", "ABANDON_VOTE"]);
+const actionSchema = z.enum(["READY", "START", "LEAVE", "GAME", "REOPEN", "FORFEIT", "RETIRE_VOTE", "ABANDON_VOTE"]);
 const startBlockSchema = z.enum(["TOO_FEW", "OFFLINE", "UNREADY", "START_UNAVAILABLE"]);
 
 export const roomViewSchema = z.strictObject({
@@ -80,7 +84,8 @@ export const roomViewSchema = z.strictObject({
       votedFor: z.array(z.uuid()),
     }).nullable(),
   }),
-  privateSelf: z.null(),
+  /** The viewer's own game projection while a match is live or showing results. */
+  privateSelf: playerViewSchema.nullable(),
   legalActions: z.array(actionSchema),
 });
 

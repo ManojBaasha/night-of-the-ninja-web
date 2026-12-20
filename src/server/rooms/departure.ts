@@ -16,6 +16,14 @@ export type MatchAdapter = {
     departingUserIds: readonly string[];
     remainingUserIds: readonly string[];
   }): MatchState;
+  // Gameplay hooks. Optional so the room-only test adapter can omit them.
+  apply?(input: { state: JSONValue; stepId: string; userId: string; action: unknown }):
+    { ok: true; snapshot: MatchState } | { ok: false; error: string };
+  view?(state: JSONValue, userId: string): unknown;
+  results?(state: JSONValue): readonly {
+    userId: string; seatNo: number; place: number | null; embers: number;
+    winner: boolean; forfeit: boolean; rounds: number;
+  }[] | null;
 };
 
 async function removeMembers(sql: RoomTx, roomId: string, departed: readonly string[]) {

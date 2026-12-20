@@ -1,4 +1,6 @@
 import "server-only";
+import { randomBytes, randomUUID } from "node:crypto";
+import { createGameAdapter } from "@/game/adapter";
 import { roomIdSchema } from "@/lib/rooms";
 import { requireSession } from "@/server/auth/accounts";
 import { AuthResponseError } from "@/server/auth/http";
@@ -7,10 +9,15 @@ import { roomService } from "./service";
 import { publishRoomRevision } from "@/server/signals/publish";
 
 export function rooms() {
-  // Only the game integration wires a real match adapter.
   const sql = database();
-  return roomService(sql, { signal: (id, revision) => publishRoomRevision(sql, id, revision) });
+  return roomService(sql, { adapter: gameAdapter, signal: (id, revision) => publishRoomRevision(sql, id, revision) });
 }
+
+// Fresh server cryptographic entropy per match and per redeal. Step IDs use a separate source.
+const gameAdapter = createGameAdapter({
+  seed: () => randomBytes(32).toString("base64url"),
+  stepId: () => randomUUID(),
+});
 
 export async function roomSession(request: Request) {
   const session = await requireSession();

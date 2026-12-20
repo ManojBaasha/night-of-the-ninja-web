@@ -3,6 +3,7 @@ import type { TransactionSql } from "postgres";
 import { z } from "zod";
 import { roomStatusSchema, roomViewSchema, type RoomView } from "@/lib/rooms";
 import { AuthResponseError } from "@/server/auth/http";
+import type { MatchAdapter } from "./departure";
 
 export type RoomTx = TransactionSql;
 
@@ -115,10 +116,11 @@ export async function departureOptions(sql: RoomTx, roomId: string) {
   };
 }
 
-export async function projectRoom(sql: RoomTx, roomId: string, actor: string, adapterEnabled: boolean) {
+export async function projectRoom(sql: RoomTx, roomId: string, actor: string, adapter?: MatchAdapter) {
+  const adapterEnabled = Boolean(adapter);
   const [row] = await sql`
     select r.id, r.code, r.host_id, r.status, r.revision::text, r.roster_epoch::text,
-           r.match_id, r.topic, m.step_id
+           r.match_id, r.topic, m.step_id, m.state, m.rules_version
     from private.rooms r
     join private.members viewer on viewer.room_id = r.id and viewer.user_id = ${actor} and viewer.active
     left join private.matches m on m.id = r.match_id
@@ -137,6 +139,12 @@ export async function projectRoom(sql: RoomTx, roomId: string, actor: string, ad
   if (room.status === "lobby" || room.status === "results") legalActions.push("LEAVE");
   if (hostLobby && block === null) legalActions.push("START");
   if (room.status === "playing") legalActions.push("FORFEIT");
+
+  // The game projection is the only per-viewer game data; canonical state never leaves this function.
+  const privateSelf = (room.status === "playing" || room.status === "results") && row.state && adapter?.view &&
+    row.rules_version === adapter.rulesVersion ? adapter.view(row.state, actor) ?? null : null;
+  if (room.status === "playing" && privateSelf) legalActions.push("GAME");
+  if (room.status === "results" && room.host_id === actor) legalActions.push("REOPEN");
 
   let departureVote: RoomView["publicBoard"]["departureVote"] = null;
   if (room.status === "playing" && viewer.connected) {
@@ -163,7 +171,7 @@ export async function projectRoom(sql: RoomTx, roomId: string, actor: string, ad
     matchId: room.match_id,
     stepId: row.step_id,
     publicBoard: { code: room.code, startBlock: block, departureVote },
-    privateSelf: null,
+    privateSelf,
     legalActions,
   });
 }

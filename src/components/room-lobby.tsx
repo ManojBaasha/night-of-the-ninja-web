@@ -1,19 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { authPath } from "@/lib/identity";
 import type { RoomCommand, RoomView } from "@/lib/rooms";
 import { useRoom } from "@/client/useRoom";
 import { PlayerAvatar } from "./avatars";
+import { GameTable } from "./game-table";
 import { newRoomRequest, useRoomWrite } from "./use-room-write";
 
 const startHelp = {
   TOO_FEW: "At least four players are needed.",
   OFFLINE: "All players must be connected.",
   UNREADY: "Every player needs to mark themselves ready.",
-  START_UNAVAILABLE: "Starting a match will be available when gameplay is ready.",
+  START_UNAVAILABLE: "Starting a match is unavailable right now.",
 };
 
 function ShareInvite({ code }: { code: string }) {
@@ -99,9 +100,13 @@ function LobbyContents({ roomId, view, sessionId, delivery }: {
     void action.send(input);
   }
 
+  const game = view.privateSelf;
+
   return (
     <>
       {delivery.reconnecting && <p className="notice" role="status">Reconnecting…</p>}
+      {game ? <GameTable view={view} game={game} disabled={disabled}
+        send={(payload) => command({ kind: "GAME", payload })} /> : <>
       <ShareInvite code={view.publicBoard.code} />
       <div className="roster-heading">
         <h2>Players</h2>
@@ -123,8 +128,15 @@ function LobbyContents({ roomId, view, sessionId, delivery }: {
           </li>
         ))}
       </ul>
+      </>}
 
       <div className="room-actions">
+        {view.legalActions.includes("REOPEN") && (
+          <button className="button primary" type="button" disabled={disabled}
+            onClick={() => command({ kind: "REOPEN", payload: {} })}>Back to lobby for a rematch</button>
+        )}
+        {view.status === "results" && !view.legalActions.includes("REOPEN") &&
+          <p className="field-hint">Waiting for the host to reopen the lobby.</p>}
         {view.legalActions.includes("READY") && self && (
           <button className="button primary" type="button" disabled={disabled}
             onClick={() => command({ kind: "READY", payload: { ready: !self.ready } })}>
@@ -193,9 +205,21 @@ function LobbyContents({ roomId, view, sessionId, delivery }: {
 export function RoomLobby({ roomId }: { roomId: string }) {
   const delivery = useRoom(roomId);
   const { resource, refresh } = delivery;
+  const router = useRouter();
+  const pathname = usePathname();
+  const status = resource.kind === "ready" ? resource.data.status : undefined;
+  const inMatch = status === "playing" || status === "results";
+
+  // /room/[id] is the lobby and /play/[id] the table; both share one connection component.
+  useEffect(() => {
+    if (!status) return;
+    const wanted = `/${inMatch ? "play" : "room"}/${roomId}`;
+    if (pathname !== wanted) router.replace(wanted);
+  }, [status, inMatch, pathname, roomId, router]);
+
   return (
     <section className="account-card">
-      <h1>Private lobby</h1>
+      <h1>{inMatch ? (status === "results" ? "Results" : "Lanterns & Moths") : "Private lobby"}</h1>
       {resource.kind === "loading" && <p role="status">Checking your seat…</p>}
       {resource.kind === "ready" && <LobbyContents key={resource.sessionId} roomId={roomId} view={resource.data}
         sessionId={resource.sessionId} delivery={delivery} />}

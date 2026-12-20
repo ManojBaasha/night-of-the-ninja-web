@@ -9,6 +9,7 @@ import {
 } from "./store";
 
 import { applyDeparture, leaveRoom, type MatchAdapter } from "./departure";
+import { playGame, reopenRoom } from "./game";
 import { invalidateVotes, reconcilePresence, resetReadiness } from "./presence";
 
 export type { MatchAdapter } from "./departure";
@@ -67,7 +68,7 @@ export function roomService(db: Sql, options: {
   }
 
   async function attachView(sql: RoomTx, actor: string, ack: RoomAck): Promise<RoomAck> {
-    const view = await projectRoom(sql, ack.roomId, actor, Boolean(adapter));
+    const view = await projectRoom(sql, ack.roomId, actor, adapter);
     return view ? { ...ack, view } : ack;
   }
 
@@ -197,7 +198,9 @@ export function roomService(db: Sql, options: {
       if (!(await hasRoomSeat(sql, room, actor))) throw new AuthResponseError(403, "SEAT_UNAVAILABLE");
 
       return sql.savepoint(async (tx) => {
-        const simultaneous = input.kind === "READY" || input.kind === "RETIRE_VOTE" || input.kind === "ABANDON_VOTE";
+        // Game moves within one barrier are simultaneous; the step ID guards barrier changes.
+        const simultaneous = input.kind === "READY" || input.kind === "GAME" ||
+          input.kind === "RETIRE_VOTE" || input.kind === "ABANDON_VOTE";
         if (room.match_id !== input.matchId || stepId !== input.stepId ||
             room.roster_epoch !== input.rosterEpoch || room.revision < input.expectedRevision ||
             (!simultaneous && room.revision !== input.expectedRevision)) {
@@ -210,6 +213,12 @@ export function roomService(db: Sql, options: {
             break;
           case "LEAVE":
             await leaveRoom(tx, room, actor);
+            break;
+          case "GAME":
+            await playGame(tx, room, actor, input.payload, instant, adapter);
+            break;
+          case "REOPEN":
+            await reopenRoom(tx, room, actor);
             break;
           case "READY": {
             const [member] = await tx<{ connected: boolean }[]>`
@@ -249,7 +258,7 @@ export function roomService(db: Sql, options: {
 
   function view(actor: string, roomId: string) {
     return access(actor, roomId, async (sql) => {
-      const result = await projectRoom(sql, roomId, actor, Boolean(adapter));
+      const result = await projectRoom(sql, roomId, actor, adapter);
       if (!result) throw new AuthResponseError(403, "SEAT_UNAVAILABLE");
       return result;
     });

@@ -1,6 +1,6 @@
 # Implementation handoff
 
-Current state is milestone 4 (pure engine) implemented on branch `feature/original-game-engine` against the original [Lanterns & Moths contract](docs/moonlit-game.md). Accounts, private rooms and Realtime delivery passed Gates 1–3 against local Supabase in earlier sessions; those integration and browser suites were not rerun in this session (no Docker on the Windows machine). The game is not yet wired into the room service or UI (milestone 5).
+Current state: milestone 5 integration code is on branch `feature/original-game-engine`. Lanterns & Moths ([contract](docs/moonlit-game.md)) is wired into the room service, results storage and the play screen. Gate 5 is **not yet passed**. The Supabase integration suite, the browser suite and the B1 playthrough could not run in this session because Docker is unavailable on the Windows machine. Run them before milestone 6.
 
 | Milestone | Deliverable | Entry condition |
 |---|---|---|
@@ -8,14 +8,14 @@ Current state is milestone 4 (pure engine) implemented on branch `feature/origin
 | [2](prompts/02.md) | Private rooms and test adapter | Complete |
 | [3](prompts/03.md) | Realtime and reconnect | Complete |
 | [4](prompts/04.md) | Lanterns & Moths reducer and projections | Implemented; unit, projection and simulation checks pass |
-| [5](prompts/05.md) | Private game integration | Gate 4 passes |
+| [5](prompts/05.md) | Private game integration | Code complete; Gate 5 Supabase/browser checks unrun |
 | [6](prompts/06.md) | Results UI and release checks | Gate 5 passes |
 
 Use the [Lanterns & Moths engine contract](docs/moonlit-game.md) for rules, private views and acceptance fixtures, with [visibility](docs/visibility.md) for departures and phone presentation. Prompts 04–06 still name the tabletop files; read “docs/game.md / docs/scenarios.md” in them as docs/moonlit-game.md. The tabletop contract in docs/game.md is historical and must not be implemented. Balance values (Moth counts, charm mix, awards, 10-ember target) are first-draft and should be playtested.
 
 ## Testing obligations
 
-Follow the [review checklist](docs/review-checkpoints.md). The implementing model runs [8,000 engine simulations](docs/simulation-testing.md) and [six complete browser matches](docs/browser-playthroughs.md), including a rematch, reconnects and an 11-player table. These are planned checks. No game has been built or played yet.
+Follow the [review checklist](docs/review-checkpoints.md). The implementing model runs [8,000 engine simulations](docs/simulation-testing.md) and [six complete browser matches](docs/browser-playthroughs.md), including a rematch, reconnects and an 11-player table. The 8,000 simulations pass. The browser matches are still planned: the game is wired into the app, but no match has been completed in a real browser yet.
 
 ## Initial setup plan
 
@@ -186,3 +186,29 @@ Environment: Windows 11, Node 24.22.1, pnpm 10.22.0 via corepack. Docker, the Su
 First failure: the first retirement simulation found that a seat retiring during recap kept its leftover charms. `retireSeats` now moves departing hands to the spent pile, and R2 asserts it. On the first typecheck, three test-only tuple typings failed and were fixed. Self-review was done by the implementing model. It checked that rejected inputs leave state and entropy unchanged, that step IDs are never derived from the game stream, that the projection never spreads canonical state, and that every charm sits in exactly one zone.
 
 Pending: wiring the adapter into `roomService` and the command route, the `/play/[id]` UI, results storage, Gate 5 privacy and recovery against the integrated app, browser playthroughs and physical devices (milestones 5–6). The balance values are untested with real players. Next prompt: milestone 5, with docs/moonlit-game.md as the rules source.
+
+### 2026-12-20 · Milestone 5 · Lanterns & Moths integration (Gate 5 pending)
+
+Built on `2da786e`, on the same branch. No hosted changes, purchases or changes to `main`.
+
+- **Commands and views** — `src/lib/rooms.ts` adds `GAME` (the payload is the engine's strict action schema) and `REOPEN`. `privateSelf` now carries the viewer's own `playerViewSchema` projection (`src/game/view-schema.ts`). That projection is strict-parsed on the server before sending and on the client after receiving. Within one barrier, `GAME` moves are simultaneous like `READY`; the step ID rejects moves against an old barrier.
+- **Service** — `src/server/rooms/game.ts` applies moves under the existing actor → room → match locks. When a move ends the match, the same transaction inserts one result row per seat (forfeits get no place), marks the match completed and moves the room to `results`. `REOPEN` is host-only; it discards the completed match state, resets readiness and returns to the lobby. `src/server/rooms/http.ts` wires `createGameAdapter` with `randomBytes(32)` seeds and `randomUUID` step IDs, which enables the real Start. `projectRoom` adds the viewer's game projection and the `GAME`/`REOPEN` actions. Canonical state never leaves that function.
+- **Storage** — `supabase/migrations/20261220000000_results.sql` adds `private.results` (select and insert for `night_app` only), with checks tying forfeit to a null place and forbidding forfeit winners.
+- **UI** — `src/components/game-table.tsx`, `src/app/play/[id]/page.tsx`, the lobby integration and styles. The status bar, opponent ring with self at the bottom, public event log, covered private tray, charm/target, trade, vote and continue panels, results standings, rematch button and charm guide are all built. Cards are covered at every step and on every remount. Charm and trade choices stay hidden until the player uncovers them. `/room/[id]` and `/play/[id]` redirect to each other according to the room's status.
+- **Tests** — `tests/unit/game/view-schema.test.ts` and `tests/integration/game.test.ts`. One e2e assertion in `delivery.spec.ts` now expects Start to be enabled for ready 4/7/11 tables.
+
+#### Actual checks
+
+| Command or case | Actual outcome |
+|---|---|
+| `pnpm lint`, `pnpm typecheck`, `pnpm build` | Exit 0. |
+| `pnpm test` | Exit 0. 84 passed. The new schema test parses every projection for every seat across full 4-, 7- and 11-seat matches and rejects leaked fields. |
+| Client bundle scan of `.next/static` | No engine entropy constants or reducer-only error strings found. The table component is present in a client chunk. |
+| Local visual check | A temporary, uncommitted preview page fed real engine projections into the table at 390×844 in the built-in browser (Chromium). The first look found the charm picker visible while the tray was covered. Fixed by gating charm and trade choices behind the same cover, then rechecked. Commit, recap and final standings (shared places 4, 4, 4, 7) rendered correctly. The preview page was deleted. |
+| `pnpm test:integration` (including the new `game.test.ts`) | **Not run.** Needs Docker and local Supabase. |
+| `pnpm test:e2e`, B1 playthrough, P1–P8 integrated, F1–F11, F14 | **Not run.** No Docker or local Supabase stack, and `pnpm test:play` is not written yet. |
+| `pnpm test:sim` | Not rerun. Engine rules are unchanged since the 8,000/8,000 run; only the adapter gained `results()`. |
+
+Self-review by the implementing model checked lock order, that a duplicate final move cannot write results twice (room lock, step rotation and the results primary key), that forfeited viewers cannot read results, and that the room view schema rejects unexpected fields. `next dev` wrote an agent-rules block into AGENTS.md during the visual check; the file was restored rather than committed.
+
+**Next steps before Gate 5 can pass:** on a machine with Docker, run `pnpm exec supabase migration up --local`, `pnpm test:integration` and `pnpm test:e2e`. Then write `pnpm test:play` and `pnpm test:play:headed` per docs/browser-playthroughs.md, complete B1 in isolated browser contexts, and capture per-seat payloads for P1–P8. Sound cues are not implemented, and motion is limited to border transitions under `prefers-reduced-motion`. Physical devices are still pending.

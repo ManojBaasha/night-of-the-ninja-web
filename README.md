@@ -26,7 +26,7 @@ pnpm build
 pnpm test:e2e
 ```
 
-For a clean test database, run `pnpm exec supabase db reset --local` on the disposable local stack and repeat the app-role password setup if needed. The reset deletes local test data. The room integration suite uses synthetic identities, deterministic seat shuffling, a controlled clock and a test-only match adapter. Match Start in the built app stays disabled pending the game integration. Keep Supabase keys, database passwords and browser output in ignored local files.
+For a clean test database, run `pnpm exec supabase db reset --local` on the disposable local stack and repeat the app-role password setup if needed. The reset deletes local test data. The room integration suite uses synthetic identities, deterministic seat shuffling, a controlled clock and a test-only match adapter. The built app wires the Lanterns & Moths engine, so the host can Start once 4–11 connected players are ready. `tests/integration/game.test.ts` plays a full match through the room service and checks results and rematch. Keep Supabase keys, database passwords and browser output in ignored local files.
 
 ### Local private Realtime
 
@@ -50,7 +50,7 @@ pnpm exec playwright test delivery.spec.ts --grep "authorize actual members"
 
 ## Testing obligations
 
-Follow the [review checklist](docs/review-checkpoints.md). The implementing model runs [8,000 engine simulations](docs/simulation-testing.md) and [six complete browser matches](docs/browser-playthroughs.md), including a rematch, reconnects and an 11-player table. These are planned checks. No game has been built or played yet.
+Follow the [review checklist](docs/review-checkpoints.md). The implementing model runs [8,000 engine simulations](docs/simulation-testing.md) and [six complete browser matches](docs/browser-playthroughs.md), including a rematch, reconnects and an 11-player table. The 8,000 simulations pass. The browser matches are still planned: the game is wired into the app, but no match has been completed in a real browser yet.
 
 ## Reading order
 

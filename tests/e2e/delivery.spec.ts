@@ -170,7 +170,7 @@ for (const count of [4, 7, 11]) {
       await Promise.all(guests.map(({ page }) => markReady(page).click()));
       await Promise.all(players.map(({ page }) =>
         expect(page.getByText("Ready", { exact: true })).toHaveCount(count, { timeout: 21000 })));
-      await expect(host.page.getByText("Starting a match will be available when gameplay is ready.")).toBeVisible();
+      await expect(host.page.getByRole("button", { name: "Start match" })).toBeEnabled();
       expect(players.flatMap(({ errors }) => errors)).toEqual([]);
     } finally {
       await table.close();

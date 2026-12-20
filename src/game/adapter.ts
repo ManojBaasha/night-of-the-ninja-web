@@ -20,6 +20,16 @@ export type GameAdapterDeps = {
 
 export type MatchSnapshot = { state: Json; stepId: string };
 
+export type MatchResultRow = {
+  userId: string;
+  seatNo: number;
+  place: number | null;
+  embers: number;
+  winner: boolean;
+  forfeit: boolean;
+  rounds: number;
+};
+
 function toJson(state: MatchState): Json {
   return state satisfies Json;
 }
@@ -57,6 +67,24 @@ export function createGameAdapter(deps: GameAdapterDeps) {
 
     view(state: Json, userId: string): PlayerView | null {
       return viewFor(parseMatchState(state), userId);
+    },
+
+    /** Result rows in seat order once the match has ended, otherwise null. */
+    results(state: Json): MatchResultRow[] | null {
+      const match = parseMatchState(state);
+      if (match.phase !== "ended" || !match.standings) return null;
+      return match.players.map((player, seat) => {
+        const standing = match.standings!.find((row) => row.seat === seat)!;
+        return {
+          userId: player.id,
+          seatNo: seat + 1,
+          place: standing.place,
+          embers: standing.embers,
+          winner: standing.winner,
+          forfeit: player.retired,
+          rounds: player.stats.rounds,
+        };
+      });
     },
   };
 }

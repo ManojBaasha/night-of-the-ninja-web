@@ -264,3 +264,58 @@ button, label:has(input[type="radio"]) { cursor: pointer; }
 .leave-panel { padding: .7rem; border: 1px solid #eab5a5; background: #fae2d9; border-radius: .7rem; }
 .danger { background: var(--coral); color: white; }
 .quiet { color: var(--coral); background: transparent; }
+
+/* Lanterns & Moths table */
+.game { display: grid; gap: .8rem; }
+.game h2, .game h3 { margin: 0; font-family: var(--heading); }
+.game-status {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem;
+  min-height: 44px; align-items: center; padding: .4rem .6rem;
+  border-radius: .7rem; background: var(--ink); color: var(--white); font-size: .85rem; font-weight: 700;
+}
+.seat-ring {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(5.4rem, 1fr)); gap: .4rem;
+  margin: 0; padding: 0; list-style: none;
+}
+.seat, .self-seat {
+  display: grid; justify-items: center; gap: .1rem; min-height: 44px; padding: .4rem .3rem;
+  border: 1px solid var(--line); border-radius: .7rem; background: var(--white); text-align: center;
+}
+.seat.is-waiting { border: 2px solid var(--teal); }
+.self-seat { grid-template-columns: auto 1fr auto; justify-items: start; align-items: center; gap: .6rem; padding: .5rem .7rem; border-width: 2px; border-color: var(--ink); }
+.seat-avatar { display: block; width: 2.4rem; height: 2.4rem; }
+.seat-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: .82rem; }
+.seat-meta { color: var(--muted); font-size: .74rem; }
+.game-center { display: grid; gap: .5rem; padding: .7rem; border-radius: .7rem; background: #f4ece0; }
+.event-log { display: grid; gap: .25rem; margin: 0; padding-left: 1.1rem; font-size: .84rem; max-height: 14rem; overflow-y: auto; }
+.game-controls, .game-panel { display: grid; gap: .6rem; }
+.private-tray { display: grid; gap: .5rem; padding: .7rem; border: 1px dashed #9b9182; border-radius: .7rem; background: var(--white); }
+.private-tray.is-covered { justify-items: start; }
+.tray-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.side-lantern { color: var(--teal-dark); }
+.side-moth { color: var(--coral); }
+.hand { display: grid; gap: .35rem; margin: 0; padding: 0; list-style: none; }
+.charm { display: grid; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: .55rem; background: #fffdf7; }
+.notes { margin: 0; padding-left: 1.1rem; font-size: .84rem; }
+.choice-group { display: grid; gap: .35rem; margin: 0; padding: 0; border: 0; }
+.choice-group legend { padding: 0 0 .25rem; font-weight: 700; }
+.choice {
+  display: flex; align-items: flex-start; gap: .55rem; min-height: 44px; padding: .5rem .6rem;
+  border: 1px solid var(--line); border-radius: .55rem; background: var(--white);
+}
+.choice.is-selected { border: 2px solid var(--teal); }
+.choice input { margin-top: .3rem; }
+.results { display: grid; gap: .5rem; }
+.standings { display: grid; gap: .3rem; margin: 0; padding: 0; list-style: none; }
+.standings li {
+  display: grid; grid-template-columns: 2rem 1fr auto; align-items: center; gap: .5rem;
+  min-height: 44px; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--white);
+}
+.standings .is-winner { border: 2px solid var(--teal); }
+.place { font: 700 1.1rem var(--heading); }
+.embers { color: var(--muted); font-size: .84rem; }
+.charm-guide summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
+.charm-guide ul { margin: 0 0 .5rem; padding-left: 1.1rem; font-size: .86rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .seat, .choice, .charm { transition: border-color .15s ease; }
+}

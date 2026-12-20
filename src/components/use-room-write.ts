@@ -18,6 +18,14 @@ const messages: Record<string, string> = {
   VOTE_TARGET_INVALID: "That player is no longer eligible for this vote.",
   DEPARTURE_UNAVAILABLE: "Couldn’t complete the departure. Try again.",
   REQUEST_TIME_INVALID: "Check your device clock, then refresh and try again.",
+  HOST_REQUIRED: "Only the host can do that.",
+  GAME_UNAVAILABLE: "The match isn’t accepting moves right now.",
+  GAME_NOT_REQUIRED: "Your move for this step is already locked in.",
+  GAME_WRONG_PHASE: "The table moved on. Check the current step.",
+  GAME_CARD_NOT_HELD: "That charm is no longer in your hand.",
+  GAME_INVALID_TARGET: "That target isn’t allowed for this charm.",
+  GAME_INVALID_ACTION: "That move isn’t allowed.",
+  GAME_NOT_PARTICIPANT: "You no longer have a seat in this match.",
 };
 
 export function newRoomRequest() {
