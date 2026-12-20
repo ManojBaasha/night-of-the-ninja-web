@@ -41,6 +41,13 @@ function shortName(name: string) {
   return name.length > 9 ? `${name.slice(0, 8)}…` : name;
 }
 
+function listNames(ids: string[], name: Names) {
+  const names = ids.map(name);
+  if (names.length <= 1) return names[0] ?? "";
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+}
+
 function ordinal(place: number) {
   const suffix = place % 10 === 1 && place !== 11 ? "st" : place % 10 === 2 && place !== 12 ? "nd"
     : place % 10 === 3 && place !== 13 ? "rd" : "th";
@@ -91,10 +98,16 @@ function describeEvent(event: GameEvent, name: Names): string {
       return "Remaining cards passed to the next player.";
     case "draftComplete":
       return "Draft complete.";
-    case "declarationsRevealed":
-      return event.cards.length
-        ? `${nightNames[event.night]} night: ${event.cards.map((card) => `${name(card.seatId)} played ${cardName(card.cardId)}`).join(", ")}.`
-        : `${nightNames[event.night]} night: nobody played a card.`;
+    case "declarationsRevealed": {
+      const night = `${nightNames[event.night]} night`;
+      const plays = event.cards.map((card) => `${name(card.seatId)} played ${cardName(card.cardId)}`);
+      const passers = listNames(event.passed, name);
+      if (plays.length === 0) {
+        return passers ? `${night}: ${passers} passed.` : `${night}: nobody played a card.`;
+      }
+      const played = `${night}: ${plays.join(", ")}.`;
+      return passers ? `${played} ${passers} passed.` : played;
+    }
     case "resolving":
       return `${possessive(name(event.seatId))} ${cardName(event.cardId)} ${event.nested ? "is played immediately" : "resolves"}.`;
     case "cancelled":

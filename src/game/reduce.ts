@@ -255,7 +255,9 @@ function resolveDeclarations(ctx: Ctx, phase: Extract<Phase, { kind: "declare" }
   played.sort((a, b) => (cardSpec(a.cardId).priority as number) - (cardSpec(b.cardId).priority as number));
   for (const entry of played) zones.table.push({ ...entry, status: "queued", via: "declared" });
   zones.queue = played.map((entry) => entry.cardId);
-  emit(ctx, { kind: "declarationsRevealed", night: phase.night, cards: played });
+  const playedSeats = new Set(played.map((entry) => entry.seatId));
+  const passed = zones.ring.filter((seat) => seat in phase.submissions && !playedSeats.has(seat));
+  emit(ctx, { kind: "declarationsRevealed", night: phase.night, cards: played, passed });
   ctx.s.phase = { kind: "resolve", night: phase.night };
 }
 

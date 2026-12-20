@@ -123,7 +123,12 @@ export type EventBody =
   | { kind: "roundStarted"; round: number; seats: number }
   | { kind: "draftPassed" }
   | { kind: "draftComplete" }
-  | { kind: "declarationsRevealed"; night: NightPhase; cards: { cardId: CardId; seatId: SeatId }[] }
+  | {
+    kind: "declarationsRevealed";
+    night: NightPhase;
+    cards: { cardId: CardId; seatId: SeatId }[];
+    passed: SeatId[];
+  }
   | { kind: "resolving"; cardId: CardId; seatId: SeatId; nested: boolean }
   | { kind: "cancelled"; cardId: CardId; seatId: SeatId }
   | { kind: "targeted"; cardId: CardId; seatId: SeatId; targets: SeatId[] }
