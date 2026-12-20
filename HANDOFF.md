@@ -335,3 +335,18 @@ The implementing model made a counterexample pass. This was self-review.
 - **Delivery latency** — B1 averaged about 2.5 s per step. That includes each bot's inspect, read and hide cycle on four phones. F1 confirmed private socket joins and signal delivery on a live match. Per-update latency was not measured at this milestone.
 
 No outstanding Gate 5 automated failures or scope decisions. Next is [milestone 6](prompts/06.md). Do not deploy.
+
+#### Independent re-verification (parent agent)
+
+Re-ran the cumulative automated gates on `8b2c5c6` against the same local Supabase stack (America/Los_Angeles evening of 2026-12-19):
+
+| Command | Outcome |
+|---|---|
+| `pnpm lint`, `pnpm typecheck`, `pnpm build` | Exit 0 |
+| `pnpm test` | Exit 0. 172 passed |
+| `pnpm test:integration` | Exit 0. 35 passed |
+| `pnpm test:e2e` | Exit 0. 21 passed in 3.1 minutes |
+| `pnpm test:play` | Exit 0. 4 passed in 3.0 minutes. B1: 4 seats, 3 rounds, 127 s, results on 4/4 phones, winner agreement, max 10, 4 result rows, 1008 payloads scanned, 0 page errors |
+| `SIM_SEATS=4 SIM_SEED=0 pnpm test:sim` | Exit 0 (smoke after M5) |
+
+Confirmed `private.results` exists, private-only Realtime remains enabled, and `src/server/game/adapter.ts` is `server-only`.
