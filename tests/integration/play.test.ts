@@ -7,7 +7,7 @@ import { AuthResponseError } from "@/server/auth/http";
 import { nightAdapter, type EntropySecret } from "@/server/game/adapter";
 import { roomService } from "@/server/rooms/service";
 import { DecisionRng, chooseFor, type Policy } from "../sim/driver";
-import { actors, adminConnection, envelope, sql } from "./support";
+import { actors, adminConnection, envelope, queueUnderRoomLock, sql } from "./support";
 
 vi.mock("server-only", () => ({}));
 
@@ -806,4 +806,255 @@ describe("Gate 5 adversarial privacy pairs against the integrated room service",
     await expect(t.service.view(outsider, t.roomId)).rejects.toMatchObject({ status: 403, code: "SEAT_UNAVAILABLE" });
     await expect(t.service.command(outsider, t.roomId, valid)).rejects.toMatchObject({ status: 403 });
   }, 120_000);
+
+  it("P7 keeps a public reveal through death, keeps a concealed death hidden and clears both at the redeal", async () => {
+    const t = await openTable(4);
+    await draftFirst(t);
+    await editState(t, (s) => {
+      placeCard(s, "ninja-thief-5", t.seats[S], 0);
+      placeCard(s, "ninja-blind-assassin-1", t.seats[T], 0);
+      placeCard(s, "ninja-blind-assassin-2", t.seats[H], 0);
+    });
+    const houses = (await readMatch(t.matchId)).state!.zones.houses;
+    const [revealed, concealed] = [houses[t.seats[S]], houses[t.seats[D]]];
+    const seatIn = (view: RoomView, seat: number) => view.publicBoard.game!.seats.find(({ seatId }) => seatId === t.seats[seat])!;
+
+    await declareAll(t);
+    await declareAll(t);
+    expect(await nightOf(t)).toBe("trickster");
+    await declareAll(t, { [S]: ["ninja-thief-5"] });
+    if ((await viewOf(t, S)).privateSelf!.choices[0]?.type === "STEAL") await act(t, S, { type: "STEAL", steal: "none" });
+    for (const seat of [T, D, H]) expect(seatIn(await viewOf(t, seat), S).house).toBe(revealed);
+
+    expect(await nightOf(t)).toBe("blindAssassin");
+    await declareAll(t, { [T]: ["ninja-blind-assassin-1"], [H]: ["ninja-blind-assassin-2"] });
+    const victims: Record<string, number> = { [t.seats[T]]: S, [t.seats[H]]: D };
+    for (let attack = 0; attack < 2; attack++) {
+      const prompt = (await viewOf(t, D)).publicBoard.game!.prompt;
+      if (prompt?.kind !== "waiting") throw new Error("Expected an attacker to choose a target");
+      const victim = victims[prompt.seatId];
+      await t.service.command(prompt.seatId, t.roomId,
+        gameInput(t, await t.service.view(prompt.seatId, t.roomId), { type: "TARGET", seatId: t.seats[victim] }));
+      await act(t, victim, { type: "REACT", react: "pass" });
+    }
+    for (const seat of [S, T, H]) {
+      const view = await viewOf(t, seat);
+      expect(seatIn(view, S)).toMatchObject({ alive: false, house: revealed });
+      expect(seatIn(view, D)).toMatchObject({ alive: false, house: null });
+      expect(JSON.stringify(view)).not.toContain(concealed);
+    }
+    expect((await viewOf(t, D)).privateSelf).toMatchObject({ alive: false, house: { covered: false, houseId: concealed } });
+
+    await declareAll(t);
+    const recap = await viewOf(t, T);
+    expect(recap.publicBoard.game!.phase).toEqual({ kind: "recap" });
+    expect(recap.publicBoard.game!.recap!.revealed[t.seats[D]]).toBeUndefined();
+    expect(seatIn(recap, S).house).toBe(revealed);
+    for (const seat of [S, T, H]) expect(JSON.stringify(await viewOf(t, seat))).not.toContain(concealed);
+
+    for (let seat = 0; seat < 4; seat++) await act(t, seat, "CONTINUE");
+    for (let seat = 0; seat < 4; seat++) {
+      const view = await viewOf(t, seat);
+      const game = view.publicBoard.game!;
+      expect(game.round).toBe(2);
+      expect(game.recap).toBeNull();
+      expect(game.events.map(({ kind }) => kind)).toEqual(["roundStarted"]);
+      expect(game.seats.every(({ alive, house }) => alive === true && house === null)).toBe(true);
+      expect(view.privateSelf!.observations.map(({ source }) => source)).toEqual(["deal"]);
+    }
+  }, 120_000);
+});
+
+describe("Gate 5 recovery matrix and access with the real engine", () => {
+  const tick = (t: Table, seconds: number) => { t.clock.now += seconds * 1000; };
+  async function heartbeats(t: Table, ids: string[]) {
+    for (const id of ids) await t.service.heartbeat(id, t.roomId);
+  }
+  async function joinOrder(roomId: string) {
+    const rows = await sql<{ user_id: string }[]>`
+      select user_id from private.members where room_id = ${roomId} and active order by joined_at, user_id
+    `;
+    return rows.map(({ user_id }) => user_id);
+  }
+  const retireVote = (t: Table, view: RoomView, targetId: string) => roomInput(t.clock, view, "RETIRE_VOTE", { targetId, yes: true });
+
+  // Moves the clock until `absent` has been silent for 180 s while everyone else keeps contact.
+  async function eligibleAbsence(t: Table, absent: string) {
+    const present = t.seats.filter((id) => id !== absent);
+    for (const seconds of [59, 59, 59, 2]) {
+      tick(t, seconds);
+      await heartbeats(t, present);
+    }
+    const early = await t.service.view(present[0], t.roomId);
+    expect(early.publicBoard.departureVote).toBeNull();
+    await expect(t.service.command(present[0], t.roomId, retireVote(t, early, absent)))
+      .rejects.toMatchObject({ code: "VOTE_UNAVAILABLE" });
+    tick(t, 1);
+    const eligible = await t.service.view(present[0], t.roomId);
+    expect(eligible.publicBoard.departureVote).toEqual({ kind: "RETIRE_VOTE", targets: [absent], votedFor: [] });
+    return { present, eligible };
+  }
+
+  it("F3 replays a lost gameplay acknowledgement once and rejects a changed body under the same request ID", async () => {
+    const t = await openTable(4);
+    const seat = t.seats[0];
+    const view = await t.service.view(seat, t.roomId);
+    const [first, second] = view.privateSelf!.draft!.incoming;
+    const input = gameInput(t, view, { type: "PICK", cardId: first });
+    const applied = await t.service.command(seat, t.roomId, input);
+    const committed = await readMatch(t.matchId);
+    expect(await t.service.command(seat, t.roomId, input)).toMatchObject({ appliedRevision: applied.appliedRevision });
+    const changed = roomCommandSchema.parse({ ...input, payload: { choice: { type: "PICK", cardId: second } } });
+    await expect(t.service.command(seat, t.roomId, changed)).rejects.toMatchObject({ status: 409, code: "REQUEST_ID_REUSED" });
+    expect(await readMatch(t.matchId)).toEqual(committed);
+    expect((await t.service.view(seat, t.roomId)).privateSelf!.draft!.selection).toBe(first);
+  });
+
+  it("F4 keeps the host at 59 s, hands hosting to one successor at 60 s and leaves the live game untouched", async () => {
+    const t = await openTable(4);
+    const others = t.seats.filter((id) => id !== t.host);
+    const before = await t.service.view(others[0], t.roomId);
+    const hostBefore = await t.service.view(t.host, t.roomId);
+    tick(t, 59);
+    await heartbeats(t, others);
+    expect((await t.service.view(others[0], t.roomId)).hostId).toBe(t.host);
+    tick(t, 1);
+    await heartbeats(t, others);
+    const moved = await t.service.view(others[0], t.roomId);
+    const successor = (await joinOrder(t.roomId)).find((id) => id !== t.host);
+    expect(moved.hostId).toBe(successor);
+    expect(moved.roster.find(({ userId }) => userId === t.host)).toMatchObject({ connected: false });
+    expect(moved).toMatchObject({ stepId: before.stepId, matchId: before.matchId, topic: before.topic });
+    expect(moved.publicBoard.game).toEqual(before.publicBoard.game);
+    expect(moved.privateSelf).toEqual(before.privateSelf);
+    await t.service.heartbeat(t.host, t.roomId);
+    const returned = await t.service.view(t.host, t.roomId);
+    expect(returned.hostId).toBe(successor);
+    expect(returned.privateSelf).toEqual(hostBefore.privateSelf);
+    await t.service.command(t.host, t.roomId,
+      gameInput(t, returned, { type: "PICK", cardId: returned.privateSelf!.draft!.incoming[0] }));
+  });
+
+  it("F5 reconnect first invalidates the deciding vote and the seat resumes its exact pending choice", async () => {
+    const t = await openTable(5);
+    const absent = t.seats[0];
+    const resume = await t.service.view(absent, t.roomId);
+    const { present, eligible } = await eligibleAbsence(t, absent);
+    const votes = present.map(() => retireVote(t, eligible, absent));
+    await Promise.all(present.slice(0, -1).map((id, index) => t.service.command(id, t.roomId, votes[index])));
+    const [first, second] = await queueUnderRoomLock(t.roomId, () => t.service.heartbeat(absent, t.roomId),
+      () => t.service.command(present.at(-1)!, t.roomId, votes.at(-1)!));
+    expect(first.status).toBe("fulfilled");
+    expect(second).toMatchObject({ status: "rejected", reason: { code: "ROOM_CHANGED" } });
+    const back = await t.service.view(absent, t.roomId);
+    expect(back).toMatchObject({ matchId: t.matchId, stepId: resume.stepId, topic: resume.topic });
+    expect(back.privateSelf).toEqual(resume.privateSelf);
+    expect(back.publicBoard.departureVote).toBeNull();
+    expect(back.publicBoard.game!.seats.every(({ active }) => active)).toBe(true);
+    await t.service.command(absent, t.roomId, gameInput(t, back, { type: "PICK", cardId: back.privateSelf!.draft!.incoming[0] }));
+  });
+
+  it("F5 retirement first denies the old seat, rotates topic and step and redeals the round once", async () => {
+    const t = await openTable(5);
+    const absent = t.seats[0];
+    const { present, eligible } = await eligibleAbsence(t, absent);
+    const votes = present.map(() => retireVote(t, eligible, absent));
+    await Promise.all(present.slice(0, -1).map((id, index) => t.service.command(id, t.roomId, votes[index])));
+    const [winner, late] = await queueUnderRoomLock(t.roomId,
+      () => t.service.command(present.at(-1)!, t.roomId, votes.at(-1)!), () => t.service.heartbeat(absent, t.roomId));
+    expect(winner.status).toBe("fulfilled");
+    expect(late).toMatchObject({ status: "rejected", reason: { code: "SEAT_UNAVAILABLE" } });
+    await expect(t.service.view(absent, t.roomId)).rejects.toMatchObject({ status: 403 });
+    await expect(t.service.topic(absent, t.roomId)).rejects.toMatchObject({ status: 403 });
+    const after = await t.service.view(present[0], t.roomId);
+    expect(after).toMatchObject({ status: "playing", matchId: t.matchId });
+    expect(after.topic).not.toBe(eligible.topic);
+    expect(after.stepId).not.toBe(eligible.stepId);
+    const game = after.publicBoard.game!;
+    expect(game.seats.find(({ seatId }) => seatId === absent)).toMatchObject({ active: false });
+    expect(game.seats.filter(({ active }) => active)).toHaveLength(4);
+    expect(game).toMatchObject({ round: 1, phase: { kind: "draft", pick: 1 } });
+    expect(after.privateSelf!.draft!.incoming).toHaveLength(3);
+    const replay = await t.service.command(present.at(-1)!, t.roomId, votes.at(-1)!);
+    expect(replay.appliedRevision).toBe((winner as PromiseFulfilledResult<{ appliedRevision: number }>).value.appliedRevision);
+    expect((await t.service.view(present[0], t.roomId)).stepId).toBe(after.stepId);
+  });
+
+  it("F11 waits for every missing seat, invalidates votes when a voter drops and retires two seats atomically", async () => {
+    const t = await openTable(6);
+    const [first, second] = t.seats;
+    const voters = t.seats.slice(2);
+    tick(t, 30);
+    await heartbeats(t, [second, ...voters]);
+    for (const seconds of [50, 50, 50]) {
+      tick(t, seconds);
+      await heartbeats(t, voters);
+    }
+    expect((await t.service.view(voters[0], t.roomId)).publicBoard.departureVote).toBeNull();
+    tick(t, 30);
+    await heartbeats(t, voters);
+    const eligible = await t.service.view(voters[0], t.roomId);
+    expect(eligible.publicBoard.departureVote?.targets.slice().sort()).toEqual([first, second].sort());
+    await t.service.command(voters[0], t.roomId, retireVote(t, eligible, first));
+
+    tick(t, 60);
+    await heartbeats(t, voters.slice(0, -1));
+    expect((await t.service.view(voters[0], t.roomId)).publicBoard.departureVote).toBeNull();
+    await expect(t.service.command(voters[1], t.roomId, retireVote(t, eligible, first))).rejects.toMatchObject({ code: "ROOM_CHANGED" });
+    await t.service.heartbeat(voters.at(-1)!, t.roomId);
+    const restarted = await t.service.view(voters[0], t.roomId);
+    expect(restarted.publicBoard.departureVote?.votedFor).toEqual([]);
+    for (const id of voters) await t.service.command(id, t.roomId, retireVote(t, restarted, first));
+    expect((await t.service.view(voters[0], t.roomId)).publicBoard.game!.seats.every(({ active }) => active)).toBe(true);
+    const beforeSecond = await t.service.view(voters[0], t.roomId);
+    for (const id of voters) await t.service.command(id, t.roomId, retireVote(t, beforeSecond, second));
+    const after = await t.service.view(voters[0], t.roomId);
+    expect(after.roster).toHaveLength(4);
+    expect(after.rosterEpoch).toBe(beforeSecond.rosterEpoch + 1);
+    expect(after.topic).not.toBe(beforeSecond.topic);
+    const game = after.publicBoard.game!;
+    expect(game.seats.filter(({ active }) => !active).map(({ seatId }) => seatId).sort()).toEqual([first, second].sort());
+    expect(game).toMatchObject({ round: 1, phase: { kind: "draft", pick: 1 } });
+    expect(await readMatch(t.matchId)).toMatchObject({ status: "live" });
+  });
+
+  it("F11 never abandons an all-offline match on its own and lets the sole returning player void it", async () => {
+    const t = await openTable(4);
+    tick(t, 180);
+    const paused = await t.service.view(t.seats[0], t.roomId);
+    expect(paused).toMatchObject({ status: "playing", hostId: null, matchId: t.matchId });
+    expect(paused.publicBoard.departureVote).toBeNull();
+    expect(paused.roster.every(({ connected }) => !connected)).toBe(true);
+    tick(t, 3600);
+    expect(await t.service.view(t.seats[0], t.roomId)).toMatchObject({ status: "playing", stepId: paused.stepId });
+    const returning = t.seats[1];
+    await t.service.heartbeat(returning, t.roomId);
+    const returned = await t.service.view(returning, t.roomId);
+    expect(returned.hostId).toBe(returning);
+    expect(returned.publicBoard.departureVote).toMatchObject({ kind: "ABANDON_VOTE", votedFor: [] });
+    expect(returned.publicBoard.departureVote!.targets.slice().sort()).toEqual(t.seats.filter((id) => id !== returning).sort());
+    const abandoned = await t.service.command(returning, t.roomId, roomInput(t.clock, returned, "ABANDON_VOTE", { yes: true }));
+    expect(abandoned.view).toMatchObject({ status: "lobby", matchId: null, stepId: null, privateSelf: null });
+    expect(await readMatch(t.matchId)).toMatchObject({ status: "void", state: null, entropy_key: null });
+    expect(await readResults(t.matchId)).toEqual([]);
+  });
+
+  it("P6 denies outsiders and forfeited seats any view, heartbeat, channel or command after a live forfeit", async () => {
+    const t = await openTable(5);
+    const outsider = (await actors(1))[0];
+    const leaver = t.seats[0];
+    const denied = (id: string) => [
+      t.service.view(id, t.roomId), t.service.heartbeat(id, t.roomId), t.service.topic(id, t.roomId),
+    ];
+    for (const call of denied(outsider)) await expect(call).rejects.toMatchObject({ status: 403, code: "SEAT_UNAVAILABLE" });
+    const before = await t.service.view(leaver, t.roomId);
+    await t.service.command(leaver, t.roomId, roomInput(t.clock, before, "FORFEIT"));
+    for (const call of denied(leaver)) await expect(call).rejects.toMatchObject({ status: 403, code: "SEAT_UNAVAILABLE" });
+    await expect(t.service.command(leaver, t.roomId,
+      gameInput(t, before, { type: "PICK", cardId: before.privateSelf!.draft!.incoming[0] }))).rejects.toMatchObject({ status: 403 });
+    const after = await t.service.view(t.seats[1], t.roomId);
+    expect(after.topic).not.toBe(before.topic);
+    expect(after.publicBoard.game!.seats.find(({ seatId }) => seatId === leaver)).toMatchObject({ active: false });
+    expect(after.roster.map(({ userId }) => userId)).not.toContain(leaver);
+  });
 });

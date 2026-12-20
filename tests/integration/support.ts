@@ -48,3 +48,32 @@ export async function actors(count: number, prefix?: string) {
 export function envelope(issuedAt: number) {
   return { requestId: randomUUID(), issuedAt: new Date(issuedAt).toISOString() };
 }
+
+// Both callers reach an actual Postgres row lock. Lock waits on the app role are
+// observed before the blocker releases, so ordering never depends on timers.
+export async function queueUnderRoomLock(roomId: string, first: () => Promise<unknown>, second: () => Promise<unknown>) {
+  let work: Promise<PromiseSettledResult<unknown>[]> | undefined;
+  await sql.begin(async (tx) => {
+    await tx`select id from private.rooms where id = ${roomId} for no key update`;
+    const one = first();
+    work = Promise.allSettled([one]);
+    await waitForRoomLock(1);
+    work = Promise.allSettled([one, second()]);
+    await waitForRoomLock(2);
+  });
+  return work!;
+}
+
+async function waitForRoomLock(count: number) {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    const [current] = await sql<{ waiting: number }[]>`
+      select count(*)::int as waiting from pg_catalog.pg_stat_activity
+      where usename = current_user and datname = current_database()
+        and wait_event_type = 'Lock' and query like '%from private.rooms where%for no key update%'
+    `;
+    if (current.waiting >= count) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error("Expected real PostgreSQL room lock wait");
+}
