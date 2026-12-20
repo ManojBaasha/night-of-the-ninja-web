@@ -58,13 +58,24 @@ describe('Deck and Honor Token Catalog', () => {
     expect(() => createHouseDeck(12)).toThrow();
   });
 
-  it('creates configurable 35 primary + 5 extra Honor tokens with >= 100 combined points', () => {
+  it('creates configurable 35 primary (14/14/7) + 5 extra (2/2/1) Honor tokens with 112 combined points', () => {
     const primary = buildHonorTokens(DEFAULT_HONOR_TOKEN_DISTRIBUTION);
     const extra = buildHonorTokens(DEFAULT_EXTRA_HONOR_TOKEN_DISTRIBUTION, 'extra');
     expect(primary).toHaveLength(35);
     expect(extra).toHaveLength(5);
 
+    expect(primary.filter((t) => t.value === 2)).toHaveLength(14);
+    expect(primary.filter((t) => t.value === 3)).toHaveLength(14);
+    expect(primary.filter((t) => t.value === 4)).toHaveLength(7);
+
+    expect(extra.filter((t) => t.value === 2)).toHaveLength(2);
+    expect(extra.filter((t) => t.value === 3)).toHaveLength(2);
+    expect(extra.filter((t) => t.value === 4)).toHaveLength(1);
+
+    const primaryPoints = primary.reduce((s, t) => s + t.value, 0);
     const totalPoints = [...primary, ...extra].reduce((s, t) => s + t.value, 0);
+    expect(primaryPoints).toBe(98);
+    expect(totalPoints).toBe(112);
     // Guarantees an 11-player game can never exhaust tokens before someone reaches 10
     expect(totalPoints).toBeGreaterThanOrEqual(11 * 9 + 1);
 

@@ -5,22 +5,26 @@ export type HonorTokenDistribution = Record<HonorTokenValue, number>;
 
 /**
  * Configurable default distribution for the 35 Honor tokens in the box.
- * Update these numbers once the physical box split is confirmed.
  *
- * Sum: 15 + 13 + 7 = 35 tokens (97 total points).
+ * TODO(provisional): Currently set to 14×2, 14×3, 7×4 based on a July 2022
+ * BoardGameGeek player answer (not an official publisher manifest).
+ * Verify against the physical box / publisher sheet and update here if needed.
+ *
+ * Sum: 14 + 14 + 7 = 35 tokens (98 total points).
  */
 export const DEFAULT_HONOR_TOKEN_DISTRIBUTION: HonorTokenDistribution = {
-  2: 15,
-  3: 13,
+  2: 14,
+  3: 14,
   4: 7,
 };
 
 /**
  * The "+ 5 extra" spare Honor tokens listed in Box Contents (Page 1),
  * kept as a reserve bag if all 35 primary tokens are ever drawn in a long game.
- * Combined with the 35 primary tokens (97 + 14 = 111 pts > 11 * 9 = 99),
- * this mathematically guarantees an 11-player game can never exhaust tokens
- * before someone reaches 10 points.
+ *
+ * TODO(provisional): 2×2, 2×3, 1×4 (14 points). Combined with the 35 primary
+ * tokens (98 + 14 = 112 pts > 11 * 9 = 99), this mathematically guarantees
+ * an 11-player game can never exhaust tokens before someone reaches 10 points.
  */
 export const DEFAULT_EXTRA_HONOR_TOKEN_DISTRIBUTION: HonorTokenDistribution = {
   2: 2,
