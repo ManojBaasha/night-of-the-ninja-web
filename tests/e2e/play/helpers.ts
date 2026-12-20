@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -34,10 +35,24 @@ export type Phone = {
   timeline: { at: number; round: string; instruction: string; action: string }[];
   coverage: Record<string, number>;
   drafts: Map<number, DraftRecord>;
+  // The House this seat first saw for itself in each round.
+  houses: Map<number, string>;
   seatNo?: number;
   lastHonor?: number;
   random: () => number;
 };
+// Per-seat hooks for planned disruptions. Hooks run inside that seat's own
+// loop, so the seat takes no other action while one is running.
+export type Decision = { kind: string; round: number; options: string[]; chosen: string[]; confirm: Locator; tray: Locator };
+export type SeatHooks = {
+  beforeAct?: (phone: Phone) => Promise<void>;
+  afterAct?: (phone: Phone) => Promise<void>;
+  // Returns true when the hook sent the confirmation itself.
+  submit?: (phone: Phone, decision: Decision) => Promise<boolean>;
+};
+// Shared by every seat loop. While an outage is planned, waiting seats do not
+// count toward the 45 s stall limit, which restarts when the outage ends.
+export type PlayControl = { failed: boolean; outages: number; resumedAt: number };
 export type Snapshot = { stepId: string; round: number; packets: Record<string, string[]>; houses: Record<string, string> };
 export type Observer = ReturnType<typeof observerConnection>;
 export type MatchSecrets = { entropy_key: string; stream_id: string | null };
@@ -78,8 +93,15 @@ export async function openPhone(browser: Browser, index: number, seed: number, c
   const page = await context.newPage();
   const phone: Phone = {
     label: `seat-${index + 1}`, username: `${caseId}_${run}_${index + 1}`, viewport, context, page,
-    payloads: [], errors: [], failedWrites: [], timeline: [], coverage: {}, drafts: new Map(), random: seeded(seed + index),
+    payloads: [], errors: [], failedWrites: [], timeline: [], coverage: {}, drafts: new Map(), houses: new Map(),
+    random: seeded(seed + index),
   };
+  await watchPage(phone, page);
+  return phone;
+}
+
+// Records page errors, failed writes and every payload a tab of this account receives.
+export async function watchPage(phone: Phone, page: Page) {
   page.on("pageerror", (error) => phone.errors.push(`${error.name}: ${error.message.slice(0, 120)}`));
   page.on("response", async (response) => {
     const url = new URL(response.url());
@@ -102,7 +124,6 @@ export async function openPhone(browser: Browser, index: number, seed: number, c
   });
   // Native sharing opens an OS chooser; exercise the clipboard fallback instead.
   await page.addInitScript(() => Object.defineProperty(navigator, "share", { value: undefined }));
-  return phone;
 }
 
 // Per-match records start empty; page errors and failed writes stay cumulative.
@@ -111,6 +132,7 @@ export function resetMatchRecords(phone: Phone) {
   phone.timeline = [];
   phone.coverage = {};
   phone.drafts = new Map();
+  phone.houses = new Map();
   phone.seatNo = undefined;
   phone.lastHonor = undefined;
 }
@@ -208,6 +230,11 @@ export async function inspect(phone: Phone) {
   const heading = await tray.locator(".self-heading strong").innerText();
   phone.seatNo = Number(/seat (\d+)/.exec(heading)?.[1]);
   phone.lastHonor = await readHonor(page);
+  const round = await readRound(page);
+  if (!phone.houses.has(round)) {
+    const house = await tray.locator(".private-details p", { hasText: /^Your House:/ }).innerText();
+    phone.houses.set(round, house.replace(/^Your House:\s*/, "").trim());
+  }
   return tray;
 }
 
@@ -216,14 +243,15 @@ export async function hide(phone: Phone) {
   if (await hideButton.isVisible() && await tap(hideButton)) bump(phone, "hide");
 }
 
-export async function send(phone: Phone, button: Locator, action: string) {
+// Synchronized confirmations pass pause = false so every seat taps together.
+export async function send(phone: Phone, button: Locator, action: string, pause = true) {
   const page = phone.page;
   // Rematch tables can be slower to acknowledge while sockets resubscribe.
   const acknowledged = page.waitForResponse(
     (response) => response.url().endsWith("/commands") && response.request().method() === "POST",
     { timeout: 30_000 },
   );
-  await think(phone);
+  if (pause) await think(phone);
   await button.click();
   const response = await acknowledged;
   phone.timeline.push({ at: Date.now(), round: String(await readRound(page)), instruction: await readInstruction(page), action });
@@ -236,7 +264,7 @@ export async function send(phone: Phone, button: Locator, action: string) {
 }
 
 // Returns true when the seat submitted something.
-export async function act(phone: Phone): Promise<boolean> {
+export async function act(phone: Phone, hooks: SeatHooks = {}): Promise<boolean> {
   const page = phone.page;
   const proceed = page.getByRole("button", { name: "Continue", exact: true });
   if (await proceed.isVisible() && await proceed.isEnabled()) {
@@ -295,8 +323,8 @@ export async function act(phone: Phone): Promise<boolean> {
   }
   await expect(confirm).toBeEnabled();
 
+  const options = (await optionStates(groups.first())).map((state) => state.label);
   if (groupLabel.startsWith("Card to keep")) {
-    const options = (await optionStates(groups.first())).map((state) => state.label);
     const kept = chosen[0].slice(chosen[0].indexOf(":") + 1);
     if (options.length === 3) {
       record.pick1 = options;
@@ -313,12 +341,28 @@ export async function act(phone: Phone): Promise<boolean> {
   if (kind === "Cards to play") bump(phone, chosen.length ? "declare:play" : "declare:pass");
   if (kind === "Reaction") bump(phone, chosen.some((entry) => entry.endsWith(":Pass")) ? "react:pass" : "react:card");
   if (kind === "Exchange") bump(phone, chosen.some((entry) => entry.endsWith("No exchange")) ? "trade:none" : "trade:swap");
-  await send(phone, confirm, kind);
+  const handled = await hooks.submit?.(phone, { kind, round, options, chosen, confirm, tray });
+  if (!handled) await send(phone, confirm, kind);
   await hide(phone);
   return true;
 }
 
-export async function playSeat(phone: Phone, deadline: number, stop: { failed: boolean }) {
+export function playControl(): PlayControl {
+  return { failed: false, outages: 0, resumedAt: 0 };
+}
+
+// Runs a deliberate interruption that other seats are expected to wait on.
+export async function plannedOutage<T>(control: PlayControl, interruption: () => Promise<T>) {
+  control.outages++;
+  try {
+    return await interruption();
+  } finally {
+    control.outages--;
+    control.resumedAt = Date.now();
+  }
+}
+
+export async function playSeat(phone: Phone, deadline: number, stop: PlayControl, hooks: SeatHooks = {}) {
   const page = phone.page;
   let lastChange = Date.now();
   let before = await screenSignature(page);
@@ -328,7 +372,9 @@ export async function playSeat(phone: Phone, deadline: number, stop: { failed: b
     if (Date.now() > deadline) throw new Error(`${phone.label} exceeded the 20 minute run limit`);
     let acted: boolean;
     try {
-      acted = await act(phone);
+      await hooks.beforeAct?.(phone);
+      acted = await act(phone, hooks);
+      if (acted) await hooks.afterAct?.(phone);
     } catch (error) {
       if (stop.failed) return;
       if (process.env.PLAY_DEBUG) console.error(error);
@@ -347,6 +393,8 @@ export async function playSeat(phone: Phone, deadline: number, stop: { failed: b
       lastChange = Date.now();
       before = after;
     }
+    if (stop.outages > 0) lastChange = Date.now();
+    lastChange = Math.max(lastChange, stop.resumedAt);
     if (Date.now() - lastChange > stallLimit) {
       throw new Error(`${phone.label} saw no progress for 45 s at "${await readInstruction(page)}"`);
     }
@@ -354,9 +402,8 @@ export async function playSeat(phone: Phone, deadline: number, stop: { failed: b
 }
 
 // Every seat runs its own loop; the first failure stops the others.
-export async function playToResults(phones: Phone[], deadline: number) {
-  const stop = { failed: false };
-  const seats = phones.map((phone) => playSeat(phone, deadline, stop).catch((error) => {
+export async function playToResults(phones: Phone[], deadline: number, hooks: SeatHooks = {}, stop = playControl()) {
+  const seats = phones.map((phone) => playSeat(phone, deadline, stop, hooks).catch((error) => {
     stop.failed = true;
     throw error;
   }));
@@ -710,6 +757,241 @@ export async function expectLeaderboard(phone: Phone, phones: Phone[], matches: 
     listed++;
   }
   return { listed, boardSize: entries.length };
+}
+
+export const avatars = ["Fern", "Rain", "Comet", "Moth", "Ember", "Dusk", "Marigold", "Reed", "Tide", "Plum", "Frost", "Flint"];
+export type Room = { host: Phone; roomId: string; roomPath: string; code: string };
+
+export async function register(phone: Phone, index: number) {
+  await phone.page.goto("/signup");
+  await signUp(phone.page, phone.username, avatars[index % avatars.length]);
+  await expect(phone.page).toHaveURL(`${origin}/avatar`);
+}
+
+export async function createRoom(host: Phone): Promise<Room> {
+  await host.page.goto("/");
+  await host.page.getByRole("button", { name: "Create room", exact: true }).click();
+  await expect(host.page).toHaveURL(/\/room\/[0-9a-f-]{36}$/);
+  const roomPath = new URL(host.page.url()).pathname;
+  const code = await host.page.locator(".invite-code").innerText();
+  return { host, roomId: roomPath.split("/").pop()!, roomPath, code };
+}
+
+// Opens the invitation by typed code or by link and presses Join; the caller
+// checks the outcome.
+export async function requestSeat(phone: Phone, room: Room, method: "code" | "link") {
+  const page = phone.page;
+  if (method === "code") {
+    await page.goto("/");
+    await page.getByLabel("Room code or invitation link").fill(room.code);
+    await page.getByRole("button", { name: "Join by code" }).click();
+  } else {
+    await page.goto(`${origin}/join/${room.code}`);
+  }
+  await page.getByRole("button", { name: "Join room" }).click();
+}
+
+// Registers every seat through the UI, creates the room on the first phone and
+// seats the rest, alternating code and link invitations.
+export async function seatRoom(phones: Phone[]): Promise<Room> {
+  const [host, ...guests] = phones;
+  await register(host, 0);
+  const room = await createRoom(host);
+  for (const [index, guest] of guests.entries()) {
+    await register(guest, index + 1);
+    await requestSeat(guest, room, index % 2 === 0 ? "code" : "link");
+    await expect(guest.page).toHaveURL(origin + room.roomPath);
+  }
+  await expectLobby(phones, host);
+  return room;
+}
+
+export function barrier(count: number, label: string, timeout = 60_000) {
+  let arrived = 0;
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => { open = resolve; });
+  return async () => {
+    if (++arrived === count) open();
+    let timer: NodeJS.Timeout | undefined;
+    const expired = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label}: ${arrived} of ${count} seats arrived within ${timeout / 1000} s`)), timeout);
+    });
+    try {
+      await Promise.race([opened, expired]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
+
+export function seatChips(page: Page) {
+  return page.getByRole("list", { name: "Other players, clockwise from your left" }).getByRole("button");
+}
+
+export async function chipLabels(page: Page) {
+  return seatChips(page).evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label") ?? ""));
+}
+
+export function chipLabelOf(labels: string[], username: string) {
+  return labels.find((label) => label.startsWith(`${username}, seat `)) ?? "";
+}
+
+// Nine or more seats use the two-row grid. Every chip keeps a 44 px target,
+// stays inside the viewport, overlaps no other chip and is the topmost element
+// at its center; the cover over this seat's own cards stays reachable.
+export async function expectDenseTable(phone: Phone, seats: number) {
+  const page = phone.page;
+  const ring = page.getByRole("list", { name: "Other players, clockwise from your left" });
+  await expect(ring).toHaveClass(/is-dense/);
+  await expect(seatChips(page)).toHaveCount(seats - 1);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const layout = await ring.evaluate((list) => {
+    const items = [...list.querySelectorAll<HTMLElement>(":scope > li")];
+    return items.map((item) => {
+      const button = item.querySelector("button")!;
+      const box = button.getBoundingClientRect();
+      const x = box.left + box.width / 2;
+      const y = box.top + box.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      return {
+        row: getComputedStyle(item).gridRowStart,
+        left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height,
+        topmost: hit !== null && button.contains(hit),
+      };
+    });
+  });
+  const rows = new Map<string, number>();
+  for (const chip of layout) rows.set(chip.row, (rows.get(chip.row) ?? 0) + 1);
+  expect([...rows.keys()].sort(), `${phone.label} dense rows`).toEqual(["1", "2"]);
+  for (const count of rows.values()) expect(count).toBeLessThanOrEqual(5);
+  let touching = 0;
+  for (const [index, chip] of layout.entries()) {
+    expect(chip.width, `${phone.label} chip ${index + 1} width`).toBeGreaterThanOrEqual(44);
+    expect(chip.height, `${phone.label} chip ${index + 1} height`).toBeGreaterThanOrEqual(44);
+    expect(chip.left).toBeGreaterThanOrEqual(0);
+    expect(chip.right).toBeLessThanOrEqual(phone.viewport.width + 0.5);
+    expect(chip.topmost, `${phone.label} chip ${index + 1} obstructed`).toBe(true);
+    for (const other of layout.slice(index + 1)) {
+      const across = Math.min(chip.right, other.right) - Math.max(chip.left, other.left);
+      const down = Math.min(chip.bottom, other.bottom) - Math.max(chip.top, other.top);
+      if (across <= 0.5 || down <= 0.5) continue;
+      // Staggered rows may meet at an edge; both targets must keep 44 px clear.
+      touching++;
+      const clear = down < across
+        ? Math.min(chip.height, other.height) - down
+        : Math.min(chip.width, other.width) - across;
+      expect(clear, `${phone.label} chips ${index + 1} overlap`).toBeGreaterThanOrEqual(44);
+    }
+  }
+  const cover = page.getByRole("region", { name: "Your seat" }).getByRole("button", { name: /^Inspect/ });
+  await cover.scrollIntoViewIfNeeded();
+  await expect(cover).toBeInViewport();
+  const box = (await cover.boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.x + box.width).toBeLessThanOrEqual(phone.viewport.width + 0.5);
+  return { rows: Object.fromEntries(rows), chips: layout.length, touching };
+}
+
+export async function goOffline(phone: Phone) {
+  await phone.context.setOffline(true);
+  await expect(phone.page.locator(".play-connection")).toHaveText("Reconnecting…");
+}
+
+export async function goOnline(phone: Phone) {
+  await phone.context.setOffline(false);
+  await expect(phone.page.locator(".play-connection")).toHaveText("Connected", { timeout: 30_000 });
+}
+
+export async function userIdOf(observer: Observer, phone: Phone): Promise<string> {
+  const [row] = await observer`select user_id from private.profiles where name_key = ${phone.username.toLowerCase()}`;
+  return row.user_id;
+}
+
+export async function matchStep(observer: Observer, matchId: string) {
+  const [row] = await observer.begin("read only", (tx) => tx<{ step_id: string | null; status: string }[]>`
+    select step_id, status from private.matches where id = ${matchId}
+  `);
+  return row;
+}
+
+export async function databaseNow(observer: Observer): Promise<Date> {
+  const [row] = await observer`select now() as at`;
+  return row.at;
+}
+
+// Accepted commands leave one receipt each; rejected ones roll back.
+export async function receiptsSince(observer: Observer, userId: string, roomId: string, since: Date) {
+  const [row] = await observer.begin("read only", (tx) => tx<{ count: number }[]>`
+    select count(*)::int as count from private.receipts where user_id = ${userId} and room_id = ${roomId} and created_at >= ${since}
+  `);
+  return row.count;
+}
+
+export async function seatAssignments(observer: Observer, matchId: string) {
+  return [...await observer.begin("read only", (tx) => tx<{ username: string; seat_no: number; retired: boolean }[]>`
+    select p.username, s.seat_no, s.retired from private.seats s join private.profiles p using (user_id)
+    where s.match_id = ${matchId} order by s.seat_no
+  `)];
+}
+
+export async function roomHost(observer: Observer, roomId: string) {
+  const [row] = await observer.begin("read only", (tx) => tx<{ username: string | null }[]>`
+    select p.username from private.rooms r left join private.profiles p on p.user_id = r.host_id where r.id = ${roomId}
+  `);
+  return row.username;
+}
+
+export function caseSummary(caseId: string, run: string, browser: Browser, phones: Phone[]): Record<string, unknown> {
+  return {
+    case: caseId, commit: execSync("git rev-parse --short HEAD").toString().trim(),
+    browser: `chrome channel ${browser.version()}`, seats: phones.length,
+    viewports: phones.map(({ viewport }) => `${viewport.width}x${viewport.height}`), seed: run,
+  };
+}
+
+export function recordFailure(summary: Record<string, unknown>, phones: Phone[], error: unknown) {
+  summary.failure = error instanceof Error ? error.message.split("\n")[0].slice(0, 300) : "unknown";
+  summary.timeline = phones.map((phone) => ({ seat: phone.label, steps: phone.timeline.slice(-15) }));
+}
+
+export function matchFields(report: Awaited<ReturnType<typeof verifyMatch>>, duration: number, phones: Phone[]) {
+  return {
+    totals: report.totals,
+    terminal: `results visible on ${report.screens.length}/${phones.length} phones`,
+    rounds: report.rounds,
+    durationSeconds: Math.round(duration / 1000),
+    winnerAgreement: true,
+    winners: report.displayedWinners.length,
+    maxPoints: report.max,
+    resultRows: report.results.length,
+    draftTransfersChecked: report.transfers,
+    payloadsScanned: report.scanned,
+    pointInTimeViewsChecked: report.pointInTime,
+    coverage: report.coverage,
+  };
+}
+
+// For fresh accounts: results count the match once, a reload shows the same
+// standings, and history and the leaderboard list it once after signing back in.
+export async function expectRecordedOnce(phones: Phone[], report: { screens: Screen[]; results: ResultRow[] }) {
+  const ownRow = (phone: Phone) => report.results.find(({ username }) => username === phone.username)!;
+  let awarded = 0;
+  for (const phone of phones) {
+    if ((await expectResultsDelta(phone, { games: 0, wins: 0 }, ownRow(phone).won)).awarded) awarded++;
+  }
+  const returning = phones[phones.length - 1];
+  await returning.page.reload();
+  expect((await readScreens([returning]))[0]).toEqual(report.screens[0]);
+  await expectResultsDelta(returning, { games: 0, wins: 0 }, ownRow(returning).won);
+  for (const phone of phones) await expectProfile(phone, [report.results]);
+  await returning.page.getByRole("button", { name: "Sign out" }).click();
+  await expect(returning.page).toHaveURL(`${origin}/login`);
+  await signIn(returning.page, returning.username);
+  await expect(returning.page).toHaveURL(`${origin}/avatar`);
+  await expectProfile(returning, [report.results]);
+  const leaderboard = await expectLeaderboard(returning, phones, [report.results]);
+  expectNoUnexpectedErrors(phones);
+  return { statsDeltaChecked: phones.length + 1, finalHonorAwardedSeats: awarded, historyChecked: phones.length + 1, leaderboard };
 }
 
 export async function writeEvidence(caseId: string, run: string, summary: Record<string, unknown>) {
