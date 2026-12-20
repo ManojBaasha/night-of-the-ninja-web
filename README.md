@@ -23,9 +23,20 @@ pnpm test
 pnpm test:integration
 pnpm build
 pnpm test:e2e
+pnpm test:play
 ```
 
-For a clean test database, run `pnpm exec supabase db reset --local` on the disposable local stack and repeat the app-role password setup if needed. The reset deletes local test data. The room integration suite uses synthetic identities, deterministic seat shuffling, a controlled clock and a test-only match adapter. Match Start in the built app stays disabled pending the game integration. Keep Supabase keys, database passwords and browser output in ignored local files.
+For a clean test database, run `pnpm exec supabase db reset --local` on the disposable local stack and repeat the app-role password setup if needed. The reset deletes local test data. The room integration suite uses synthetic identities, deterministic seat shuffling, a controlled clock and a test-only match adapter. The game integration suite plays the real engine through the same room service. Keep Supabase keys, database passwords and browser output in ignored local files.
+
+The host starts a match from the lobby once at least four seated players are ready. Every phone then moves to `/play/ROOM-ID`, a portrait table with the player's own seat at the bottom. Private cards stay covered until tapped and cover again when the tab is backgrounded. Sound is off until enabled on the table. When the match completes every phone shows the final standings, and the host returns the room to the lobby for another match.
+
+`pnpm test:play` runs the full browser playthroughs against the production build. It needs `pnpm build` first, the local stack, private Realtime and the local `postgres` superuser on the `DATABASE_URL` host and port (set `LOCAL_DB_ADMIN_PASSWORD` if it is not the CLI default), which a read-only observer uses to check per-seat payloads against the stored deal. B1 plays four isolated Chrome phones from sign-up to visible results and writes a sanitized summary to the ignored `tmp/play-evidence/` folder. The Gate 5 browser cases cover signal loss, late snapshots, covering, reload, session expiry and two tabs on a live match. Run one case with `--grep`, watch it with a display, or print full errors:
+
+```sh
+pnpm test:play --grep B1
+DISPLAY=:1 pnpm test:play:headed --grep B1
+PLAY_DEBUG=1 pnpm test:play --grep B1
+```
 
 ### Local private Realtime
 
@@ -49,7 +60,7 @@ pnpm exec playwright test delivery.spec.ts --grep "authorize actual members"
 
 ## Testing obligations
 
-Follow the [review checklist](docs/review-checkpoints.md). The implementing model runs [8,000 engine simulations](docs/simulation-testing.md) and [six complete browser matches](docs/browser-playthroughs.md), including a rematch, reconnects and an 11-player table. These are planned checks. No game has been built or played yet.
+Follow the [review checklist](docs/review-checkpoints.md). The implementing model runs [8,000 engine simulations](docs/simulation-testing.md) and [six complete browser matches](docs/browser-playthroughs.md), including a rematch, reconnects and an 11-player table. The engine campaign and the first four-phone match (B1) run today. The remaining five matches are planned for milestone 6.
 
 The pure engine campaign needs no database. `pnpm test:sim` plays 1,000 seeds at each seat count from 4 to 11 and writes any failing match to the ignored `tmp/sim-failures/` folder. Replay one match with its seat count and seed:
 
