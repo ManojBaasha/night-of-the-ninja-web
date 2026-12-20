@@ -1,0 +1,191 @@
+export type House = 'LOTUS' | 'CRANE' | 'RONIN';
+
+export interface HouseCard {
+  id: string;
+  house: House;
+  /** 1 is highest rank; null for Ronin */
+  rank: number | null;
+}
+
+export type NinjaCardCategory =
+  | 'SPY'
+  | 'MYSTIC'
+  | 'TRICKSTER'
+  | 'BLIND_ASSASSIN'
+  | 'SHINOBI'
+  | 'REACTION'
+  | 'REVEAL';
+
+export type NinjaCardKind =
+  | 'SPY'
+  | 'MYSTIC'
+  | 'SHAPESHIFTER'
+  | 'GRAVE_DIGGER'
+  | 'TROUBLEMAKER'
+  | 'SPIRIT_MERCHANT'
+  | 'THIEF'
+  | 'JUDGE'
+  | 'BLIND_ASSASSIN'
+  | 'SHINOBI'
+  | 'MIRROR_MONK'
+  | 'MARTYR'
+  | 'MASTERMIND';
+
+export interface NinjaCard {
+  id: string;
+  kind: NinjaCardKind;
+  category: NinjaCardCategory;
+  name: string;
+  /** 1..6 resolution order within a Night phase; null for Reaction/Reveal cards */
+  initiative: number | null;
+  description: string;
+}
+
+export type HonorTokenValue = 2 | 3 | 4;
+
+export interface HonorToken {
+  id: string;
+  value: HonorTokenValue;
+}
+
+export type NightPhase =
+  | 'NIGHT_SPY'
+  | 'NIGHT_MYSTIC'
+  | 'NIGHT_TRICKSTER'
+  | 'NIGHT_BLIND_ASSASSIN'
+  | 'NIGHT_SHINOBI';
+
+export type GamePhase =
+  | 'LOBBY'
+  | 'HOUSE_VIEW'
+  | 'DRAFT_PICK_1'
+  | 'DRAFT_PICK_2'
+  | NightPhase
+  | 'HOUSE_REVEAL'
+  | 'SCORING'
+  | 'GAME_OVER';
+
+export type NightStep =
+  | 'ANNOUNCE'
+  | 'DECLARE'
+  | 'RESOLVE'
+  | 'REACT'
+  | 'PHASE_END';
+
+export interface RoomSettings {
+  houseViewMs: number;
+  draftPickMs: number;
+  phaseBeatMs: number;
+  declareMs: number;
+  resolveActionMs: number;
+  reactionMs: number;
+  revealBeatMs: number;
+  scoringBeatMs: number;
+  winningHonorScore: number;
+}
+
+export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
+  houseViewMs: 10_000,
+  draftPickMs: 25_000,
+  phaseBeatMs: 2_000,
+  declareMs: 15_000,
+  resolveActionMs: 30_000,
+  reactionMs: 8_000,
+  revealBeatMs: 6_000,
+  scoringBeatMs: 5_000,
+  winningHonorScore: 10,
+};
+
+export interface PlayedCardRecord {
+  playerId: string;
+  card: NinjaCard;
+  phase: GamePhase;
+  resolved: boolean;
+  fizzled?: boolean;
+}
+
+export type PlayerKnowledgeEntry =
+  | {
+      id: string;
+      round: number;
+      kind: 'SPY_PEEK';
+      targetId: string;
+      houseCard: HouseCard;
+    }
+  | {
+      id: string;
+      round: number;
+      kind: 'MYSTIC_PEEK';
+      targetId: string;
+      houseCard: HouseCard;
+      ninjaCard: NinjaCard | null;
+    }
+  | {
+      id: string;
+      round: number;
+      kind: 'SHAPESHIFTER_RESULT';
+      targetAId: string;
+      targetBId: string;
+      houseA: HouseCard;
+      houseB: HouseCard;
+      swapped: boolean;
+    }
+  | {
+      id: string;
+      round: number;
+      kind: 'GRAVE_DIGGER_PICK';
+      pickedCard: NinjaCard;
+      playedImmediately: boolean;
+    }
+  | {
+      id: string;
+      round: number;
+      kind: 'TROUBLEMAKER_PEEK';
+      targetId: string;
+      houseCard: HouseCard;
+      revealed: boolean;
+    }
+  | {
+      id: string;
+      round: number;
+      kind: 'SPIRIT_MERCHANT_HOUSE';
+      targetId: string;
+      houseCard: HouseCard;
+    }
+  | {
+      id: string;
+      round: number;
+      kind: 'SPIRIT_MERCHANT_TOKEN';
+      targetId: string;
+      tokenIndex: number;
+      tokenValue: HonorTokenValue;
+    }
+  | {
+      id: string;
+      round: number;
+      kind: 'SHINOBI_PEEK';
+      targetId: string;
+      houseCard: HouseCard;
+      killed: boolean;
+    };
+
+export type LogVisibility = 'PUBLIC' | { only: string[] };
+
+export interface GameLogEntry {
+  id: string;
+  round: number;
+  phase: GamePhase;
+  timestamp: number;
+  text: string;
+  visibility: LogVisibility;
+}
+
+export interface RoundSummary {
+  roundNumber: number;
+  winningHouse: 'LOTUS' | 'CRANE' | null;
+  isTotalTie: boolean;
+  mastermindPlayerId: string | null;
+  roninWinnerId: string | null;
+  awardedPlayerIds: string[];
+  revealedHouses: Record<string, HouseCard>;
+}

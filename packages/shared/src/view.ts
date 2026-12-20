@@ -1,0 +1,174 @@
+import type {
+  GamePhase,
+  HonorTokenValue,
+  HouseCard,
+  NightStep,
+  NinjaCard,
+  NinjaCardKind,
+  PlayerKnowledgeEntry,
+  RoomSettings,
+  RoundSummary,
+} from './types.js';
+
+export interface PublicLogEntry {
+  id: string;
+  round: number;
+  phase: GamePhase;
+  timestamp: number;
+  text: string;
+  isPrivate: boolean;
+}
+
+export interface PublicPlayerView {
+  id: string;
+  name: string;
+  seat: number;
+  connected: boolean;
+  alive: boolean;
+  tokenCount: number;
+  /** Only populated when publicly revealed (Thief, Judge, Troublemaker, or House Reveal/Scoring/GameOver) */
+  revealedHouse: HouseCard | null;
+  /** Publicly played face-up Ninja cards in the current round */
+  playedCards: NinjaCard[];
+  /** Number of unplayed Ninja cards currently held (public tabletop info) */
+  handCount: number;
+  /** Whether this player has submitted in the current simultaneous step */
+  hasSubmitted: boolean;
+  /** Populated ONLY at GAME_OVER */
+  finalTokens: HonorTokenValue[] | null;
+  /** Populated ONLY at GAME_OVER */
+  finalScore: number | null;
+}
+
+export interface SelfPlayerView {
+  id: string;
+  /** The House card this player originally looked at (does NOT silently change after Shapeshifter!) */
+  seenHouseCard: HouseCard | null;
+  hand: NinjaCard[];
+  tokens: HonorTokenValue[];
+  totalHonor: number;
+  knowledge: PlayerKnowledgeEntry[];
+  /** Only populated during DRAFT_PICK_1 / DRAFT_PICK_2 before this player has picked */
+  draftPack: NinjaCard[] | null;
+  /** Whether a Shapeshifter has acted this round (UI hint that seenHouseCard or intel may be stale) */
+  shapeshifterActedThisRound: boolean;
+}
+
+export type ActivePromptView =
+  | {
+      kind: 'HOUSE_VIEW';
+      ready: boolean;
+    }
+  | {
+      kind: 'DRAFT_PICK';
+      pickNumber: 1 | 2;
+      alreadyPicked: boolean;
+    }
+  | {
+      kind: 'PHASE_BEAT';
+      beat: 'ANNOUNCE' | 'PHASE_END' | 'HOUSE_REVEAL' | 'SCORING';
+    }
+  | {
+      kind: 'DECLARE_PHASE';
+      /** True for every living player (no-tell timing); matchingCardIds may be empty */
+      canAct: boolean;
+      alreadyDeclared: boolean;
+      matchingCardIds: string[];
+    }
+  | {
+      kind: 'PICK_TARGET';
+      cardKind: 'SPY' | 'MYSTIC' | 'TROUBLEMAKER' | 'JUDGE' | 'BLIND_ASSASSIN' | 'SHINOBI';
+      validTargetIds: string[];
+    }
+  | {
+      kind: 'PICK_TWO_TARGETS';
+      cardKind: 'SHAPESHIFTER';
+      validTargetIds: string[];
+    }
+  | {
+      kind: 'DECIDE_SWAP';
+      cardKind: 'SHAPESHIFTER';
+      targetAId: string;
+      targetBId: string;
+      houseA: HouseCard;
+      houseB: HouseCard;
+    }
+  | {
+      kind: 'GRAVE_DIGGER_PICK';
+      cardKind: 'GRAVE_DIGGER';
+      offeredCards: NinjaCard[];
+      /** Subset of offeredCards IDs that can be played immediately (excludes Reaction/Reveal cards) */
+      immediatelyPlayableCardIds: string[];
+    }
+  | {
+      kind: 'DECIDE_REVEAL';
+      cardKind: 'TROUBLEMAKER';
+      targetId: string;
+      houseCard: HouseCard;
+    }
+  | {
+      kind: 'SPIRIT_MERCHANT_PEEK';
+      cardKind: 'SPIRIT_MERCHANT';
+      validTargetIds: string[];
+    }
+  | {
+      kind: 'SPIRIT_MERCHANT_SWAP';
+      cardKind: 'SPIRIT_MERCHANT';
+      targetId: string;
+      peekedHouse: HouseCard | null;
+      peekedTokenIndex: number | null;
+      peekedTokenValue: HonorTokenValue | null;
+      myTokenCount: number;
+      theirTokenCount: number;
+    }
+  | {
+      kind: 'THIEF_STEAL';
+      cardKind: 'THIEF';
+      validTargetIds: string[];
+    }
+  | {
+      kind: 'SHINOBI_DECIDE_KILL';
+      cardKind: 'SHINOBI';
+      targetId: string;
+      houseCard: HouseCard;
+    }
+  | {
+      kind: 'REACT_TO_KILL';
+      attackerId: string;
+      sourceCardKind: 'BLIND_ASSASSIN' | 'SHINOBI';
+      /** Always shown to the kill target (no-tell timing); empty if target has no reaction card */
+      playableReactionCardIds: string[];
+    }
+  | {
+      kind: 'WAITING_FOR_ACTION';
+      actorId: string;
+      cardKind: NinjaCardKind;
+    }
+  | {
+      kind: 'WAITING_FOR_REACTION';
+      attackerId: string;
+      targetId: string;
+      sourceCardKind: 'BLIND_ASSASSIN' | 'SHINOBI';
+    };
+
+export interface PlayerGameView {
+  roomCode: string;
+  hostId: string | null;
+  settings: RoomSettings;
+  phase: GamePhase;
+  nightStep: NightStep | null;
+  roundNumber: number;
+  deadline: number | null;
+  paused: boolean;
+  players: PublicPlayerView[];
+  /** Null for spectators */
+  self: SelfPlayerView | null;
+  prompt: ActivePromptView | null;
+  /** Number of remaining Honor tokens in the bag */
+  remainingTokensCount: number;
+  /** Number of cards currently in the face-down discard pile */
+  discardCount: number;
+  lastRoundSummary: RoundSummary | null;
+  winnerIds: string[];
+  log: PublicLogEntry[];
+}
