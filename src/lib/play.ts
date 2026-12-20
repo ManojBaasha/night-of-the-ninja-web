@@ -71,6 +71,7 @@ const eventSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     ...placed, kind: z.literal("declarationsRevealed"), night: nightSchema,
     cards: z.array(z.strictObject({ cardId: cardIdSchema, seatId: seat })),
+    passed: z.array(seat),
   }),
   z.strictObject({ ...placed, kind: z.literal("resolving"), cardId: cardIdSchema, seatId: seat, nested: z.boolean() }),
   z.strictObject({ ...placed, kind: z.literal("cancelled"), cardId: cardIdSchema, seatId: seat }),

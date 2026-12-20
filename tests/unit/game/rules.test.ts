@@ -25,6 +25,7 @@ import {
   points,
   seatList,
   submit,
+  views,
   type Fixture,
 } from "./fixtures";
 
@@ -276,6 +277,38 @@ describe("nesting and resumption", () => {
       return submit(fx, A, { type: "TARGET", seatId: B }).state;
     };
     expect(run()).toEqual(run());
+  });
+});
+
+describe("declaration reveal publishes who played and who passed", () => {
+  it("lists passers when some seats play and others pass", () => {
+    let fx = build({ seats: 4, hands: { [A]: [spy(1)], [C]: [spy(2)] } });
+    fx = declare(fx, { [A]: [spy(1)], [C]: [spy(2)] });
+    const revealed = live(fx.state).events.find((event) => event.kind === "declarationsRevealed");
+    expect(revealed).toMatchObject({
+      kind: "declarationsRevealed",
+      night: "spy",
+      cards: [
+        { cardId: spy(1), seatId: A },
+        { cardId: spy(2), seatId: C },
+      ],
+      passed: [B, D],
+    });
+    for (const view of Object.values(views(fx.state))) {
+      const publicReveal = view.events.find((event) => event.kind === "declarationsRevealed");
+      expect(publicReveal).toMatchObject({ passed: [B, D] });
+    }
+  });
+
+  it("lists every living seat as passed when nobody plays", () => {
+    const fx = declare(build({ seats: 4, hands: { [A]: [spy(1)] } }));
+    const revealed = live(fx.state).events.find((event) => event.kind === "declarationsRevealed");
+    expect(revealed).toMatchObject({
+      kind: "declarationsRevealed",
+      night: "spy",
+      cards: [],
+      passed: [A, B, C, D],
+    });
   });
 });
 
