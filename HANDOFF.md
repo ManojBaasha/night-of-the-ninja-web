@@ -1,6 +1,6 @@
 # Implementation handoff
 
-Current state is milestone 3.1 complete. Accounts, private rooms and Realtime delivery pass Gates 1–3 against local Supabase. Run [milestone 4](prompts/04.md) only when authorized.
+Current state is milestone 3.1 complete, with a follow-up fix for signal timestamps on long-idle rooms. Accounts, private rooms and Realtime delivery pass Gates 1–3 against local Supabase. Milestones 4 and 5 are pending an original gameplay specification.
 
 | Milestone | Deliverable | Entry condition |
 |---|---|---|
@@ -144,3 +144,21 @@ Used local Supabase with the migration applied in place and fresh synthetic room
 In a separate self-review, the implementing model checked that the mutation commits before the signal wait, the retry holds no row lock while waiting, and a concurrent topic rotation or newer revision prevents an obsolete send. The browser retry uses the same authenticated request path and monotonic snapshot adoption as other reads. Teardown aborts in-flight work and cancels the timer on session changes, denial and backgrounding.
 
 Physical-device and hosted checks listed above remain pending. No deployment or gameplay work in this pass.
+
+### 2026-12-19 · Long-idle Realtime signal correction
+
+The regression in `tests/integration/rooms.test.ts` first failed against `0a2c717` with PostgreSQL `integer out of range`. It seeds a synthetic room whose last signal was 26 days ago, claims its current revision as the app role and checks that the claim advances the signal timestamp without changing the revision.
+
+The additive `20261219000400_signal_retry_bounds.sql` migration checks whether the room is still inside the 500 ms cooldown before calculating integer milliseconds. It also caps the retry interval at 500 ms if the stored timestamp is ahead of the server clock. PostgreSQL keeps the existing execute privileges on replacement. A separate self-review checked the cooldown boundary, current-revision and open-room filters, row locking and topic lookup, and the unchanged private revision-only broadcast.
+
+| Command or case | Actual outcome |
+|---|---|
+| `pnpm test:integration -t 'last signal was 26 days ago'` before applying the fix | Exit 1. Reproduced the integer overflow. |
+| `pnpm exec supabase migration up --local` | Exit 0. Applied the migration to local Supabase. A PostgreSQL privilege check confirmed execute access for `night_app` and denial for `authenticated` and `anon`. |
+| `pnpm lint`, `pnpm typecheck`, `pnpm build` | Exit 0. |
+| `pnpm test` | Exit 0. 34 passed. |
+| `pnpm test:integration` | Exit 0. 18 passed, including the 26-day regression and the existing atomic throttle check. |
+| `pnpm test:e2e` | Exit 0. 21 passed, 0 failed, 0 skipped in 3.2 minutes against the production build and local Supabase. Used headless Chrome 158.0.8127.108. Repeated the 4-, 7- and 11-context lobbies, initial snapshot recovery, and authenticated and rotated-topic isolation. F7 deliberately invalidated the refresh token and logged the expected `refresh_token_not_found` error. |
+| Rapid readiness | First update reached the peer UI in 188 ms with acknowledgement in 79 ms. The second reached the peer UI in 518 ms with acknowledgement in 411 ms. |
+
+Prompts 04 and 05 require an exact digital recreation of the published game. Both milestones are pending an original gameplay specification. The 20 gameplay scenarios, private gameplay projections, scoring verification, 8,000 simulations, integrated recovery matrix and B1 terminal Chrome playthrough are unrun. Physical-device and hosted checks remain pending. No deployment.

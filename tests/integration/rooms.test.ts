@@ -1,10 +1,10 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { loadEnvFile } from "node:process";
 import { createClient } from "@supabase/supabase-js";
 import postgres from "postgres";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { roomCommandSchema, type RoomView } from "@/lib/rooms";
+import { inviteAlphabet, roomCommandSchema, type RoomView } from "@/lib/rooms";
 import { roomService, type MatchAdapter } from "@/server/rooms/service";
 
 vi.mock("server-only", () => ({}));
@@ -344,6 +344,26 @@ describe("Gate 3 transaction and recovery matrix", () => {
     expect(await readSignal(id)).toEqual(first);
     expect(await claim(id, ready.appliedRevision)).toBeNull();
     expect((await readSignal(id))!.getTime()).toBeGreaterThan(first!.getTime());
+  });
+
+  it("claims the current revision when the last signal was 26 days ago", async () => {
+    const code = Array.from({ length: 6 }, () => inviteAlphabet[randomInt(inviteAlphabet.length)]).join("");
+    const [room] = await sql<{ id: string; revision: string }[]>`
+      insert into private.rooms (code, revision, last_signal_at)
+      values (${code}, 7, clock_timestamp() - interval '26 days')
+      returning id, revision
+    `;
+
+    const [claim] = await sql<{ retry: number | null }[]>`
+      select private.signal_room_change(${room.id}, ${room.revision}) as retry
+    `;
+    expect(claim.retry).toBeNull();
+
+    const [state] = await sql<{ revision: string; refreshed: boolean }[]>`
+      select revision, last_signal_at >= transaction_timestamp() - interval '5 seconds' as refreshed
+      from private.rooms where id = ${room.id}
+    `;
+    expect(state).toEqual({ revision: room.revision, refreshed: true });
   });
 
   it("F4 keeps the host at 59s, transfers at 60s, retains the successor and never signals a timestamp-only refresh", async () => {
