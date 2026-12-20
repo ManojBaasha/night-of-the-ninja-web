@@ -30,10 +30,11 @@ For a clean test database, run `pnpm exec supabase db reset --local` on the disp
 
 The host starts a match from the lobby once at least four seated players are ready. Every phone then moves to `/play/ROOM-ID`, a portrait table with the player's own seat at the bottom. Private cards stay covered until tapped and cover again when the tab is backgrounded. Sound is off until enabled on the table. When the match completes every phone shows the final standings, and the host returns the room to the lobby for another match.
 
-`pnpm test:play` runs the full browser playthroughs against the production build. It needs `pnpm build` first, the local stack, private Realtime and the local `postgres` superuser on the `DATABASE_URL` host and port (set `LOCAL_DB_ADMIN_PASSWORD` if it is not the CLI default), which a read-only observer uses to check per-seat payloads against the stored deal. B1 plays four isolated Chrome phones from sign-up to visible results and writes a sanitized summary to the ignored `tmp/play-evidence/` folder. The Gate 5 browser cases cover signal loss, late snapshots, covering, reload, session expiry and two tabs on a live match. Run one case with `--grep`, watch it with a display, or print full errors:
+`pnpm test:play` runs the full browser playthroughs against the production build. It needs `pnpm build` first, the local stack, private Realtime and the local `postgres` superuser on the `DATABASE_URL` host and port (set `LOCAL_DB_ADMIN_PASSWORD` if it is not the CLI default), which a read-only observer uses to check per-seat payloads against the stored deal. At milestone 6 it covers B1–B6. B1 plays four isolated Chrome phones from sign-up to visible results and writes a sanitized summary to the ignored `tmp/play-evidence/` folder. B2 reuses that room, accounts and phones: the host opens the rematch lobby, everyone readies again and a second match plays from fresh hands, then history and the leaderboard must show both matches. Both cases live in `tests/e2e/play/four-phone-room.spec.ts` and share helpers from `tests/e2e/play/helpers.ts`. Select B2 with `--grep "B1|B2"`; `--grep B2` alone runs B1 as setup inside the B2 test. The Gate 5 browser cases cover signal loss, late snapshots, covering, reload, session expiry and two tabs on a live match. Run one case with `--grep`, watch it with a display, or print full errors:
 
 ```sh
 pnpm test:play --grep B1
+pnpm test:play --grep "B1|B2"
 DISPLAY=:1 pnpm test:play:headed --grep B1
 PLAY_DEBUG=1 pnpm test:play --grep B1
 ```
