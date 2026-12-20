@@ -1,0 +1,315 @@
+import type {
+  ActivePromptView,
+  NightPhase,
+  PlayerGameView,
+  PublicLogEntry,
+  PublicPlayerView,
+  SelfPlayerView,
+} from '@notn/shared';
+import {
+  getMatchingCardsForPhase,
+  getPlayer,
+  getReactionCards,
+  getValidTargetIds,
+  isImmediatelyPlayableFromGraveDigger,
+  isNightPhase,
+  playerHonorTotal,
+} from './helpers.js';
+import type { GameState } from './state.js';
+
+function buildPromptView(
+  state: GameState,
+  viewerId: string | null,
+): ActivePromptView | null {
+  const round = state.round;
+  if (!round) return null;
+
+  if (state.phase === 'HOUSE_VIEW') {
+    return {
+      kind: 'HOUSE_VIEW',
+      ready: viewerId !== null ? round.houseViewReadyIds.includes(viewerId) : true,
+    };
+  }
+
+  if (state.phase === 'DRAFT_PICK_1' || state.phase === 'DRAFT_PICK_2') {
+    return {
+      kind: 'DRAFT_PICK',
+      pickNumber: state.phase === 'DRAFT_PICK_1' ? 1 : 2,
+      alreadyPicked:
+        viewerId !== null ? round.draftPicks[viewerId] !== undefined : true,
+    };
+  }
+
+  if (state.phase === 'HOUSE_REVEAL') {
+    return { kind: 'PHASE_BEAT', beat: 'HOUSE_REVEAL' };
+  }
+
+  if (state.phase === 'SCORING') {
+    return { kind: 'PHASE_BEAT', beat: 'SCORING' };
+  }
+
+  if (isNightPhase(state.phase)) {
+    const phase: NightPhase = state.phase;
+    switch (round.nightStep) {
+      case 'ANNOUNCE':
+        return { kind: 'PHASE_BEAT', beat: 'ANNOUNCE' };
+
+      case 'PHASE_END':
+        return { kind: 'PHASE_BEAT', beat: 'PHASE_END' };
+
+      case 'DECLARE': {
+        const me = viewerId !== null ? getPlayer(state, viewerId) : undefined;
+        if (!me || !me.alive) {
+          return {
+            kind: 'DECLARE_PHASE',
+            canAct: false,
+            alreadyDeclared: true,
+            matchingCardIds: [],
+          };
+        }
+        const matching = getMatchingCardsForPhase(me, phase);
+        return {
+          kind: 'DECLARE_PHASE',
+          canAct: true,
+          alreadyDeclared: round.declaredCards[me.id] !== undefined,
+          matchingCardIds: matching.map((c) => c.id),
+        };
+      }
+
+      case 'RESOLVE': {
+        const pending = round.pendingAction;
+        if (!pending) return null;
+
+        // Non-actors NEVER see private peeked cards or targets
+        if (viewerId !== pending.actorId) {
+          return {
+            kind: 'WAITING_FOR_ACTION',
+            actorId: pending.actorId,
+            cardKind: pending.card.kind,
+          };
+        }
+
+        switch (pending.kind) {
+          case 'PICK_TARGET':
+            return {
+              kind: 'PICK_TARGET',
+              cardKind: pending.cardKind,
+              validTargetIds: getValidTargetIds(state, pending.actorId, pending.cardKind),
+            };
+          case 'PICK_TWO_TARGETS':
+            return {
+              kind: 'PICK_TWO_TARGETS',
+              cardKind: 'SHAPESHIFTER',
+              validTargetIds: getValidTargetIds(state, pending.actorId, 'SHAPESHIFTER'),
+            };
+          case 'DECIDE_SWAP':
+            return {
+              kind: 'DECIDE_SWAP',
+              cardKind: 'SHAPESHIFTER',
+              targetAId: pending.targetAId,
+              targetBId: pending.targetBId,
+              houseA: { ...pending.houseA },
+              houseB: { ...pending.houseB },
+            };
+          case 'GRAVE_DIGGER_PICK':
+            return {
+              kind: 'GRAVE_DIGGER_PICK',
+              cardKind: 'GRAVE_DIGGER',
+              offeredCards: pending.offeredCards.map((c) => ({ ...c })),
+              immediatelyPlayableCardIds: pending.offeredCards
+                .filter(isImmediatelyPlayableFromGraveDigger)
+                .map((c) => c.id),
+            };
+          case 'DECIDE_REVEAL':
+            return {
+              kind: 'DECIDE_REVEAL',
+              cardKind: 'TROUBLEMAKER',
+              targetId: pending.targetId,
+              houseCard: { ...pending.houseCard },
+            };
+          case 'SPIRIT_MERCHANT_PEEK':
+            return {
+              kind: 'SPIRIT_MERCHANT_PEEK',
+              cardKind: 'SPIRIT_MERCHANT',
+              validTargetIds: getValidTargetIds(state, pending.actorId, 'SPIRIT_MERCHANT'),
+            };
+          case 'SPIRIT_MERCHANT_SWAP': {
+            const actor = getPlayer(state, pending.actorId)!;
+            const target = getPlayer(state, pending.targetId)!;
+            return {
+              kind: 'SPIRIT_MERCHANT_SWAP',
+              cardKind: 'SPIRIT_MERCHANT',
+              targetId: pending.targetId,
+              peekedHouse: pending.peekedHouse ? { ...pending.peekedHouse } : null,
+              peekedTokenIndex: pending.peekedTokenIndex,
+              peekedTokenValue: pending.peekedTokenValue,
+              myTokenCount: actor.tokens.length,
+              theirTokenCount: target.tokens.length,
+            };
+          }
+          case 'THIEF_STEAL':
+            return {
+              kind: 'THIEF_STEAL',
+              cardKind: 'THIEF',
+              validTargetIds: getValidTargetIds(state, pending.actorId, 'THIEF'),
+            };
+          case 'SHINOBI_DECIDE_KILL':
+            return {
+              kind: 'SHINOBI_DECIDE_KILL',
+              cardKind: 'SHINOBI',
+              targetId: pending.targetId,
+              houseCard: { ...pending.houseCard },
+            };
+        }
+      }
+
+      case 'REACT': {
+        const reaction = round.pendingReaction;
+        if (!reaction) return null;
+
+        if (viewerId === reaction.targetId) {
+          const target = getPlayer(state, reaction.targetId)!;
+          return {
+            kind: 'REACT_TO_KILL',
+            attackerId: reaction.attackerId,
+            sourceCardKind: reaction.sourceCardKind,
+            playableReactionCardIds: getReactionCards(target).map((c) => c.id),
+          };
+        }
+
+        // Other players see that a reaction window is open, NEVER whether target has a react card
+        return {
+          kind: 'WAITING_FOR_REACTION',
+          attackerId: reaction.attackerId,
+          targetId: reaction.targetId,
+          sourceCardKind: reaction.sourceCardKind,
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Strictly projects the authoritative server GameState down to ONLY the data
+ * `viewerId` (or `null` for a spectator) is legally allowed to see.
+ *
+ * Security invariants:
+ * - Never includes another player's unrevealed House card.
+ * - Never includes another player's unplayed Ninja hand.
+ * - Never includes another player's Honor token values (until GAME_OVER).
+ * - Never includes discard pile, set-aside cards, other players' draft packs, or tokenBag.
+ * - Shows a player's `seenHouseCard`, NOT their post-Shapeshifter `houseCard`.
+ */
+export function projectStateForPlayer(
+  state: GameState,
+  viewerId: string | null,
+): PlayerGameView {
+  const round = state.round;
+  const isGameOver = state.phase === 'GAME_OVER';
+
+  const players: PublicPlayerView[] = state.players.map((p) => {
+    let hasSubmitted = false;
+    if (round) {
+      if (state.phase === 'HOUSE_VIEW') {
+        hasSubmitted = round.houseViewReadyIds.includes(p.id);
+      } else if (state.phase === 'DRAFT_PICK_1' || state.phase === 'DRAFT_PICK_2') {
+        hasSubmitted = round.draftPicks[p.id] !== undefined;
+      } else if (isNightPhase(state.phase) && round.nightStep === 'DECLARE') {
+        hasSubmitted = round.declaredCards[p.id] !== undefined;
+      }
+    }
+
+    const playedCards = round
+      ? round.playedCards
+          .filter((rec) => rec.playerId === p.id)
+          .map((rec) => ({ ...rec.card }))
+      : [];
+
+    return {
+      id: p.id,
+      name: p.name,
+      seat: p.seat,
+      connected: p.connected,
+      alive: p.alive,
+      tokenCount: p.tokens.length,
+      revealedHouse:
+        p.houseRevealed && p.houseCard ? { ...p.houseCard } : null,
+      playedCards,
+      handCount: p.hand.length,
+      hasSubmitted,
+      finalTokens: isGameOver ? p.tokens.map((t) => t.value) : null,
+      finalScore: isGameOver ? playerHonorTotal(p) : null,
+    };
+  });
+
+  let self: SelfPlayerView | null = null;
+  if (viewerId !== null) {
+    const me = getPlayer(state, viewerId);
+    if (me) {
+      const canSeeDraftPack =
+        round !== null &&
+        (state.phase === 'DRAFT_PICK_1' || state.phase === 'DRAFT_PICK_2') &&
+        round.draftPicks[me.id] === undefined;
+
+      self = {
+        id: me.id,
+        seenHouseCard: me.seenHouseCard ? { ...me.seenHouseCard } : null,
+        hand: me.hand.map((c) => ({ ...c })),
+        tokens: me.tokens.map((t) => t.value),
+        totalHonor: playerHonorTotal(me),
+        knowledge: me.knowledge.map((k) => ({ ...k })),
+        draftPack: canSeeDraftPack
+          ? (round.draftPacks[me.id]?.map((c) => ({ ...c })) ?? null)
+          : null,
+        shapeshifterActedThisRound: round?.shapeshifterActed ?? false,
+      };
+    }
+  }
+
+  const log: PublicLogEntry[] = state.log
+    .filter(
+      (entry) =>
+        entry.visibility === 'PUBLIC' ||
+        (viewerId !== null && entry.visibility.only.includes(viewerId)),
+    )
+    .map((entry) => ({
+      id: entry.id,
+      round: entry.round,
+      phase: entry.phase,
+      timestamp: entry.timestamp,
+      text: entry.text,
+      isPrivate: entry.visibility !== 'PUBLIC',
+    }));
+
+  return {
+    roomCode: state.roomCode,
+    hostId: state.hostId,
+    settings: { ...state.settings },
+    phase: state.phase,
+    nightStep: round?.nightStep ?? null,
+    roundNumber: round?.number ?? 0,
+    deadline: state.deadline,
+    paused: state.paused,
+    players,
+    self,
+    prompt: buildPromptView(state, viewerId),
+    remainingTokensCount: state.tokenBag.length + state.reserveTokenBag.length,
+    discardCount: round?.discard.length ?? 0,
+    lastRoundSummary: state.lastRoundSummary
+      ? {
+          ...state.lastRoundSummary,
+          awardedPlayerIds: [...state.lastRoundSummary.awardedPlayerIds],
+          revealedHouses: Object.fromEntries(
+            Object.entries(state.lastRoundSummary.revealedHouses).map(([k, v]) => [
+              k,
+              { ...v },
+            ]),
+          ),
+        }
+      : null,
+    winnerIds: [...state.winnerIds],
+    log,
+  };
+}

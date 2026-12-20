@@ -1,0 +1,479 @@
+import { GameActionSchema, type GameAction, type NinjaCard } from '@notn/shared';
+import {
+  createHouseDeck,
+  createNinjaDeck,
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+} from './data/deck.js';
+import {
+  appendLog,
+  formatHouseCard,
+  getPlayer,
+  isNightPhase,
+} from './helpers.js';
+import {
+  handleDeclarePhaseCards,
+  handleGraveDiggerPick,
+  handleNightTimeout,
+  handleReactToKill,
+  handleSelectTarget,
+  handleSelectTwoTargets,
+  handleShapeshifterDecide,
+  handleShinobiDecide,
+  handleSpiritMerchantPeek,
+  handleSpiritMerchantSwap,
+  handleThiefSteal,
+  handleTroublemakerDecide,
+  startNightPhase,
+} from './night.js';
+import { shuffle } from './rng.js';
+import { enterScoring, finishScoring } from './scoring.js';
+import type { EngineResult, GameState } from './state.js';
+
+function startNewRound(state: GameState, nowMs: number): void {
+  const nextRoundNum = (state.round?.number ?? 0) + 1;
+  const playerCount = state.players.length;
+
+  const shuffledHouses = shuffle(createHouseDeck(playerCount), state.rngSeed);
+  const shuffledNinjas = shuffle(createNinjaDeck(), shuffledHouses.nextSeed);
+  state.rngSeed = shuffledNinjas.nextSeed;
+
+  const draftPacks: Record<string, NinjaCard[]> = {};
+  for (let i = 0; i < playerCount; i++) {
+    const player = state.players[i]!;
+    const houseCard = shuffledHouses.items[i]!;
+    player.alive = true;
+    player.houseCard = houseCard;
+    player.seenHouseCard = houseCard;
+    player.houseRevealed = false;
+    player.hand = [];
+    draftPacks[player.id] = shuffledNinjas.items.slice(i * 3, i * 3 + 3);
+  }
+
+  const setAside = shuffledNinjas.items.slice(playerCount * 3);
+
+  state.phase = 'HOUSE_VIEW';
+  state.deadline = nowMs + state.settings.houseViewMs;
+  state.round = {
+    number: nextRoundNum,
+    nightStep: null,
+    houseViewReadyIds: [],
+    draftPacks,
+    draftPicks: {},
+    discard: [],
+    setAside,
+    declaredCards: {},
+    resolutionQueue: [],
+    pendingAction: null,
+    pendingReaction: null,
+    playedCards: [],
+    shapeshifterActed: false,
+  };
+
+  appendLog(state, nowMs, `Round ${nextRoundNum} begins. House cards dealt.`);
+  for (const player of state.players) {
+    appendLog(
+      state,
+      nowMs,
+      `Your secret House card is ${formatHouseCard(player.houseCard!)}.`,
+      { only: [player.id] },
+    );
+  }
+}
+
+function enterDraftPick1(state: GameState, nowMs: number): void {
+  state.phase = 'DRAFT_PICK_1';
+  state.round!.draftPicks = {};
+  state.deadline = nowMs + state.settings.draftPickMs;
+  appendLog(state, nowMs, 'Ninja Draft (Pick 1 of 3) started.');
+}
+
+function completeDraftPick1(state: GameState, nowMs: number): void {
+  const round = state.round!;
+  const n = state.players.length;
+  const nextPacks: Record<string, NinjaCard[]> = {};
+
+  for (let i = 0; i < n; i++) {
+    const player = state.players[i]!;
+    const pack = round.draftPacks[player.id] ?? [];
+    const chosenId = round.draftPicks[player.id] ?? pack[0]?.id;
+    const chosenIdx = pack.findIndex((c) => c.id === chosenId);
+    const chosen = chosenIdx !== -1 ? pack[chosenIdx]! : pack[0]!;
+    player.hand.push(chosen);
+
+    const remaining = pack.filter((c) => c.id !== chosen.id);
+    // Pass remaining 2 cards to the player on the left (seat (i + 1) % n)
+    const leftNeighbor = state.players[(i + 1) % n]!;
+    nextPacks[leftNeighbor.id] = remaining;
+  }
+
+  round.draftPacks = nextPacks;
+  round.draftPicks = {};
+  state.phase = 'DRAFT_PICK_2';
+  state.deadline = nowMs + state.settings.draftPickMs;
+  appendLog(state, nowMs, 'Cards passed left. Ninja Draft (Pick 2 of 2) started.');
+}
+
+function completeDraftPick2(state: GameState, nowMs: number): void {
+  const round = state.round!;
+  const n = state.players.length;
+
+  for (let i = 0; i < n; i++) {
+    const player = state.players[i]!;
+    const pack = round.draftPacks[player.id] ?? [];
+    const chosenId = round.draftPicks[player.id] ?? pack[0]?.id;
+    const chosenIdx = pack.findIndex((c) => c.id === chosenId);
+    const chosen = chosenIdx !== -1 ? pack[chosenIdx]! : pack[0]!;
+    player.hand.push(chosen);
+
+    const discarded = pack.filter((c) => c.id !== chosen.id);
+    round.discard.push(...discarded);
+  }
+
+  round.draftPacks = {};
+  round.draftPicks = {};
+  appendLog(state, nowMs, 'Ninja Draft complete. Night falls...');
+  startNightPhase(state, 'NIGHT_SPY', nowMs);
+}
+
+function cloneGameState(prev: GameState): GameState {
+  const round = prev.round
+    ? {
+        ...prev.round,
+        houseViewReadyIds: [...prev.round.houseViewReadyIds],
+        draftPacks: Object.fromEntries(
+          Object.entries(prev.round.draftPacks).map(([k, v]) => [k, [...v]]),
+        ),
+        draftPicks: { ...prev.round.draftPicks },
+        discard: [...prev.round.discard],
+        setAside: [...prev.round.setAside],
+        declaredCards: Object.fromEntries(
+          Object.entries(prev.round.declaredCards).map(([k, v]) => [k, [...v]]),
+        ),
+        resolutionQueue: prev.round.resolutionQueue.map((item) => ({ ...item })),
+        pendingAction: prev.round.pendingAction
+          ? { ...prev.round.pendingAction }
+          : null,
+        pendingReaction: prev.round.pendingReaction
+          ? { ...prev.round.pendingReaction }
+          : null,
+        playedCards: prev.round.playedCards.map((rec) => ({ ...rec })),
+      }
+    : null;
+
+  return {
+    ...prev,
+    settings: { ...prev.settings },
+    players: prev.players.map((p) => ({
+      ...p,
+      hand: [...p.hand],
+      tokens: [...p.tokens],
+      knowledge: [...p.knowledge],
+    })),
+    round,
+    tokenBag: [...prev.tokenBag],
+    reserveTokenBag: [...prev.reserveTokenBag],
+    winnerIds: [...prev.winnerIds],
+    log: [...prev.log],
+  };
+}
+
+/**
+ * Pure, deterministic state transition function.
+ * Never mutates the input state; always validates input with Zod.
+ */
+export function applyAction(
+  prevState: GameState,
+  rawAction: GameAction,
+  nowMs = Date.now(),
+): EngineResult {
+  const parsed = GameActionSchema.safeParse(rawAction);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      code: 'SCHEMA_ERROR',
+      error: parsed.error.issues.map((i) => i.message).join('; '),
+    };
+  }
+  const action = parsed.data;
+  const state: GameState = cloneGameState(prevState);
+
+  // Pause / unpause works in any active phase (host only)
+  if (action.type === 'TOGGLE_PAUSE') {
+    if (state.hostId !== action.playerId) {
+      return { ok: false, code: 'NOT_HOST', error: 'Only the host can pause or resume.' };
+    }
+    if (state.phase === 'LOBBY' || state.phase === 'GAME_OVER') {
+      return { ok: false, code: 'INVALID_PHASE', error: 'Cannot pause in lobby or after game over.' };
+    }
+    if (!state.paused) {
+      state.paused = true;
+      state.pausedRemainingMs =
+        state.deadline !== null ? Math.max(0, state.deadline - nowMs) : null;
+      state.deadline = null;
+      appendLog(state, nowMs, 'Game paused by host.');
+    } else {
+      state.paused = false;
+      state.deadline =
+        state.pausedRemainingMs !== null ? nowMs + state.pausedRemainingMs : null;
+      state.pausedRemainingMs = null;
+      appendLog(state, nowMs, 'Game resumed by host.');
+    }
+    return { ok: true, state };
+  }
+
+  if (action.type === 'SET_CONNECTION') {
+    const p = getPlayer(state, action.playerId);
+    if (!p) {
+      return { ok: false, code: 'UNKNOWN_PLAYER', error: 'Player not found.' };
+    }
+    p.connected = action.connected;
+    return { ok: true, state };
+  }
+
+  if (state.paused && action.type === 'ADVANCE_TIMEOUT') {
+    return { ok: false, code: 'GAME_PAUSED', error: 'Timers are paused.' };
+  }
+
+  switch (action.type) {
+    case 'JOIN_PLAYER': {
+      if (state.phase !== 'LOBBY') {
+        return { ok: false, code: 'GAME_ALREADY_STARTED', error: 'Cannot join after game starts.' };
+      }
+      if (state.players.some((p) => p.id === action.playerId)) {
+        return { ok: false, code: 'ALREADY_JOINED', error: 'Player already in room.' };
+      }
+      if (state.players.length >= MAX_PLAYERS) {
+        return { ok: false, code: 'ROOM_FULL', error: `Room is full (max ${MAX_PLAYERS} players).` };
+      }
+      const seat = state.players.length;
+      state.players.push({
+        id: action.playerId,
+        name: action.name,
+        seat,
+        connected: true,
+        alive: true,
+        houseCard: null,
+        seenHouseCard: null,
+        houseRevealed: false,
+        hand: [],
+        tokens: [],
+        knowledge: [],
+      });
+      if (!state.hostId) {
+        state.hostId = action.playerId;
+      }
+      appendLog(state, nowMs, `${action.name} joined the room.`);
+      return { ok: true, state };
+    }
+
+    case 'LEAVE_PLAYER': {
+      if (state.phase !== 'LOBBY') {
+        return {
+          ok: false,
+          code: 'GAME_ALREADY_STARTED',
+          error: 'Cannot leave seat mid-game; mark disconnected instead.',
+        };
+      }
+      const idx = state.players.findIndex((p) => p.id === action.playerId);
+      if (idx === -1) {
+        return { ok: false, code: 'UNKNOWN_PLAYER', error: 'Player not found.' };
+      }
+      const [removed] = state.players.splice(idx, 1);
+      state.players.forEach((p, i) => {
+        p.seat = i;
+      });
+      if (state.hostId === action.playerId) {
+        state.hostId = state.players[0]?.id ?? null;
+      }
+      if (removed) {
+        appendLog(state, nowMs, `${removed.name} left the room.`);
+      }
+      return { ok: true, state };
+    }
+
+    case 'UPDATE_SETTINGS': {
+      if (state.phase !== 'LOBBY') {
+        return { ok: false, code: 'INVALID_PHASE', error: 'Settings can only change in lobby.' };
+      }
+      if (state.hostId !== action.playerId) {
+        return { ok: false, code: 'NOT_HOST', error: 'Only the host can update settings.' };
+      }
+      state.settings = { ...state.settings, ...action.settings };
+      return { ok: true, state };
+    }
+
+    case 'START_GAME': {
+      if (state.phase !== 'LOBBY') {
+        return { ok: false, code: 'INVALID_PHASE', error: 'Game already started.' };
+      }
+      if (state.hostId !== action.playerId) {
+        return { ok: false, code: 'NOT_HOST', error: 'Only the host can start the game.' };
+      }
+      if (state.players.length < MIN_PLAYERS || state.players.length > MAX_PLAYERS) {
+        return {
+          ok: false,
+          code: 'INVALID_PLAYER_COUNT',
+          error: `Need between ${MIN_PLAYERS} and ${MAX_PLAYERS} players to start.`,
+        };
+      }
+      startNewRound(state, nowMs);
+      return { ok: true, state };
+    }
+
+    case 'READY_HOUSE_VIEW': {
+      if (state.phase !== 'HOUSE_VIEW' || !state.round) {
+        return { ok: false, code: 'INVALID_PHASE', error: 'Not in HOUSE_VIEW phase.' };
+      }
+      if (!getPlayer(state, action.playerId)) {
+        return { ok: false, code: 'UNKNOWN_PLAYER', error: 'Player not found.' };
+      }
+      if (!state.round.houseViewReadyIds.includes(action.playerId)) {
+        state.round.houseViewReadyIds.push(action.playerId);
+      }
+      if (state.round.houseViewReadyIds.length >= state.players.length) {
+        enterDraftPick1(state, nowMs);
+      }
+      return { ok: true, state };
+    }
+
+    case 'DRAFT_PICK': {
+      if (
+        (state.phase !== 'DRAFT_PICK_1' && state.phase !== 'DRAFT_PICK_2') ||
+        !state.round
+      ) {
+        return { ok: false, code: 'INVALID_PHASE', error: 'Not in draft phase.' };
+      }
+      const pack = state.round.draftPacks[action.playerId];
+      if (!pack) {
+        return { ok: false, code: 'UNKNOWN_PLAYER', error: 'Player has no draft pack.' };
+      }
+      if (state.round.draftPicks[action.playerId] !== undefined) {
+        return { ok: false, code: 'ALREADY_PICKED', error: 'Player already picked this draft step.' };
+      }
+      if (!pack.some((c) => c.id === action.cardId)) {
+        return { ok: false, code: 'INVALID_CARD', error: 'Card is not in your current draft pack.' };
+      }
+      state.round.draftPicks[action.playerId] = action.cardId;
+
+      const allPicked = state.players.every(
+        (p) => state.round!.draftPicks[p.id] !== undefined,
+      );
+      if (allPicked) {
+        if (state.phase === 'DRAFT_PICK_1') {
+          completeDraftPick1(state, nowMs);
+        } else {
+          completeDraftPick2(state, nowMs);
+        }
+      }
+      return { ok: true, state };
+    }
+
+    case 'DECLARE_PHASE_CARDS':
+      return handleDeclarePhaseCards(state, action.playerId, action.cardIds, nowMs);
+
+    case 'SELECT_TARGET':
+      return handleSelectTarget(state, action.playerId, action.targetId, nowMs);
+
+    case 'SELECT_TWO_TARGETS':
+      return handleSelectTwoTargets(
+        state,
+        action.playerId,
+        action.targetAId,
+        action.targetBId,
+        nowMs,
+      );
+
+    case 'SHAPESHIFTER_DECIDE':
+      return handleShapeshifterDecide(state, action.playerId, action.swap, nowMs);
+
+    case 'GRAVE_DIGGER_PICK':
+      return handleGraveDiggerPick(
+        state,
+        action.playerId,
+        action.cardId,
+        action.playImmediately,
+        nowMs,
+      );
+
+    case 'TROUBLEMAKER_DECIDE':
+      return handleTroublemakerDecide(state, action.playerId, action.reveal, nowMs);
+
+    case 'SPIRIT_MERCHANT_PEEK':
+      return handleSpiritMerchantPeek(
+        state,
+        action.playerId,
+        action.targetId,
+        action.peekType,
+        action.tokenIndex,
+        nowMs,
+      );
+
+    case 'SPIRIT_MERCHANT_SWAP':
+      return handleSpiritMerchantSwap(
+        state,
+        action.playerId,
+        action.swap,
+        action.myTokenIndex,
+        action.theirTokenIndex,
+        nowMs,
+      );
+
+    case 'THIEF_STEAL':
+      return handleThiefSteal(
+        state,
+        action.playerId,
+        action.targetId,
+        action.theirTokenIndex,
+        nowMs,
+      );
+
+    case 'SHINOBI_DECIDE':
+      return handleShinobiDecide(state, action.playerId, action.kill, nowMs);
+
+    case 'REACT_TO_KILL':
+      return handleReactToKill(state, action.playerId, action.cardId, nowMs);
+
+    case 'ADVANCE_TIMEOUT': {
+      if (state.phase === 'HOUSE_VIEW') {
+        enterDraftPick1(state, nowMs);
+        return { ok: true, state };
+      }
+      if (state.phase === 'DRAFT_PICK_1') {
+        completeDraftPick1(state, nowMs);
+        return { ok: true, state };
+      }
+      if (state.phase === 'DRAFT_PICK_2') {
+        completeDraftPick2(state, nowMs);
+        return { ok: true, state };
+      }
+      if (isNightPhase(state.phase)) {
+        return handleNightTimeout(state, nowMs);
+      }
+      if (state.phase === 'HOUSE_REVEAL') {
+        enterScoring(state, nowMs);
+        return { ok: true, state };
+      }
+      if (state.phase === 'SCORING') {
+        const outcome = finishScoring(state, nowMs);
+        if (outcome === 'NEXT_ROUND') {
+          startNewRound(state, nowMs);
+        }
+        return { ok: true, state };
+      }
+      return { ok: false, code: 'NO_ACTIVE_TIMER', error: `No timeout handler for phase ${state.phase}.` };
+    }
+  }
+}
+
+export function applyActionOrThrow(
+  prevState: GameState,
+  action: GameAction,
+  nowMs = Date.now(),
+): GameState {
+  const res = applyAction(prevState, action, nowMs);
+  if (!res.ok) {
+    throw new Error(`[${res.code}] ${res.error}`);
+  }
+  return res.state;
+}

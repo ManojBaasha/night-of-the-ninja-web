@@ -1,0 +1,227 @@
+import type { HouseCard, RoundSummary } from '@notn/shared';
+import {
+  appendLog,
+  drawHonorToken,
+  formatHouseCard,
+  getLivingPlayers,
+  playerHonorTotal,
+} from './helpers.js';
+import type { GameState } from './state.js';
+
+/**
+ * Compare sorted ascending rank arrays (where rank 1 is strongest).
+ * Returns 'LOTUS' | 'CRANE' | null (null = total tie).
+ */
+export function compareSurvivingHouseRanks(
+  lotusRanks: readonly number[],
+  craneRanks: readonly number[],
+): 'LOTUS' | 'CRANE' | null {
+  const maxLen = Math.max(lotusRanks.length, craneRanks.length);
+  for (let i = 0; i < maxLen; i++) {
+    const l = lotusRanks[i];
+    const c = craneRanks[i];
+    if (l === undefined && c === undefined) return null;
+    if (l !== undefined && c === undefined) return 'LOTUS';
+    if (l === undefined && c !== undefined) return 'CRANE';
+    if (l! < c!) return 'LOTUS';
+    if (c! < l!) return 'CRANE';
+  }
+  return null;
+}
+
+/**
+ * Enters HOUSE_REVEAL: reveals surviving Houses (and all Houses for end-of-round verification),
+ * checks for surviving Mastermind, and computes the round winner without awarding tokens yet.
+ */
+export function enterHouseReveal(state: GameState, nowMs: number): void {
+  const round = state.round!;
+  state.phase = 'HOUSE_REVEAL';
+  round.nightStep = null;
+  round.pendingAction = null;
+  round.pendingReaction = null;
+  state.deadline = nowMs + state.settings.revealBeatMs;
+
+  const revealedHouses: Record<string, HouseCard> = {};
+  for (const player of state.players) {
+    if (player.houseCard) {
+      player.houseRevealed = true;
+      revealedHouses[player.id] = player.houseCard;
+    }
+  }
+
+  const survivors = getLivingPlayers(state);
+
+  // Check if any living player holds Mastermind
+  let mastermindPlayerId: string | null = null;
+  let winningHouse: 'LOTUS' | 'CRANE' | null = null;
+  let isTotalTie = false;
+
+  for (const survivor of survivors) {
+    const mastermindIdx = survivor.hand.findIndex((c) => c.kind === 'MASTERMIND');
+    if (mastermindIdx !== -1) {
+      const [mastermindCard] = survivor.hand.splice(mastermindIdx, 1);
+      if (mastermindCard) {
+        round.playedCards.push({
+          playerId: survivor.id,
+          card: mastermindCard,
+          phase: 'HOUSE_REVEAL',
+          resolved: true,
+        });
+      }
+      mastermindPlayerId = survivor.id;
+      const house = survivor.houseCard?.house;
+      if (house === 'LOTUS' || house === 'CRANE') {
+        winningHouse = house;
+        appendLog(
+          state,
+          nowMs,
+          `${survivor.name} revealed Mastermind (${formatHouseCard(survivor.houseCard!)})! House ${house === 'LOTUS' ? 'Lotus' : 'Crane'} wins the round!`,
+        );
+      } else {
+        winningHouse = null;
+        appendLog(
+          state,
+          nowMs,
+          `${survivor.name} revealed Mastermind as the Ronin! No House wins this round.`,
+        );
+      }
+      break;
+    }
+  }
+
+  if (mastermindPlayerId === null) {
+    const lotusRanks = survivors
+      .filter((p) => p.houseCard?.house === 'LOTUS' && p.houseCard.rank !== null)
+      .map((p) => p.houseCard!.rank!)
+      .sort((a, b) => a - b);
+
+    const craneRanks = survivors
+      .filter((p) => p.houseCard?.house === 'CRANE' && p.houseCard.rank !== null)
+      .map((p) => p.houseCard!.rank!)
+      .sort((a, b) => a - b);
+
+    winningHouse = compareSurvivingHouseRanks(lotusRanks, craneRanks);
+    if (winningHouse === null) {
+      isTotalTie = true;
+      appendLog(
+        state,
+        nowMs,
+        survivors.length > 0
+          ? 'House Reveal ended in a total tie! Every surviving player will draw an Honor token.'
+          : 'No players survived the Night! No Honor tokens awarded.',
+      );
+    } else {
+      appendLog(
+        state,
+        nowMs,
+        `House ${winningHouse === 'LOTUS' ? 'Lotus' : 'Crane'} wins Round ${round.number}!`,
+      );
+    }
+  }
+
+  // Determine Ronin survival
+  const survivingRonin = survivors.find((p) => p.houseCard?.house === 'RONIN');
+  const roninWinnerId = survivingRonin ? survivingRonin.id : null;
+
+  // Compute who will receive an Honor token in SCORING (deduplicated, in seat order)
+  const awardedSet = new Set<string>();
+  if (winningHouse !== null) {
+    for (const p of state.players) {
+      if (p.houseCard?.house === winningHouse) {
+        awardedSet.add(p.id);
+      }
+    }
+    if (roninWinnerId) {
+      awardedSet.add(roninWinnerId);
+    }
+  } else if (mastermindPlayerId !== null) {
+    // Ronin Mastermind: no House wins, Ronin still scores for surviving
+    if (roninWinnerId) {
+      awardedSet.add(roninWinnerId);
+    }
+  } else if (isTotalTie) {
+    // Total tie: every surviving player draws 1 Honor token (Ronin draws 1 total)
+    for (const s of survivors) {
+      awardedSet.add(s.id);
+    }
+  }
+
+  const awardedPlayerIds = state.players
+    .filter((p) => awardedSet.has(p.id))
+    .map((p) => p.id);
+
+  const summary: RoundSummary = {
+    roundNumber: round.number,
+    winningHouse,
+    isTotalTie,
+    mastermindPlayerId,
+    roninWinnerId,
+    awardedPlayerIds,
+    revealedHouses,
+  };
+
+  state.lastRoundSummary = summary;
+}
+
+/**
+ * Enters SCORING: distributes Honor tokens to awarded players and evaluates the 10+ Honor win check.
+ * Per FAQ, the win check ONLY happens at end of round, never mid-round.
+ */
+export function enterScoring(state: GameState, nowMs: number): void {
+  const summary = state.lastRoundSummary;
+  state.phase = 'SCORING';
+  state.deadline = nowMs + state.settings.scoringBeatMs;
+
+  if (summary) {
+    for (const pid of summary.awardedPlayerIds) {
+      const player = state.players.find((p) => p.id === pid);
+      if (!player) continue;
+      const token = drawHonorToken(state);
+      if (token) {
+        player.tokens.push(token);
+        appendLog(
+          state,
+          nowMs,
+          `You drew a ${token.value}-point Honor token (total: ${playerHonorTotal(player)}).`,
+          { only: [player.id] },
+        );
+      }
+    }
+
+    if (summary.awardedPlayerIds.length > 0) {
+      const names = summary.awardedPlayerIds
+        .map((id) => state.players.find((p) => p.id === id)?.name ?? id)
+        .join(', ');
+      appendLog(state, nowMs, `Honor tokens awarded to: ${names}.`);
+    }
+  }
+
+  // End-of-round win check
+  const threshold = state.settings.winningHonorScore;
+  const qualifying = state.players.filter((p) => playerHonorTotal(p) >= threshold);
+  if (qualifying.length > 0) {
+    const maxScore = Math.max(...qualifying.map(playerHonorTotal));
+    state.winnerIds = qualifying
+      .filter((p) => playerHonorTotal(p) === maxScore)
+      .map((p) => p.id);
+  }
+}
+
+export function finishScoring(state: GameState, nowMs: number): 'GAME_OVER' | 'NEXT_ROUND' {
+  if (state.winnerIds.length > 0) {
+    state.phase = 'GAME_OVER';
+    state.deadline = null;
+    if (state.round) {
+      state.round.nightStep = null;
+    }
+    const winnerNames = state.winnerIds
+      .map((id) => {
+        const p = state.players.find((pl) => pl.id === id);
+        return p ? `${p.name} (${playerHonorTotal(p)} Honor)` : id;
+      })
+      .join(' & ');
+    appendLog(state, nowMs, `Game over! Winner: ${winnerNames}.`);
+    return 'GAME_OVER';
+  }
+  return 'NEXT_ROUND';
+}

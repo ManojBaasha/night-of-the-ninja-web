@@ -1,0 +1,195 @@
+import type {
+  GamePhase,
+  HonorToken,
+  HouseCard,
+  LogVisibility,
+  NightPhase,
+  NinjaCard,
+  NinjaCardCategory,
+  PlayerKnowledgeEntry,
+} from '@notn/shared';
+import type { GameState, PlayerState } from './state.js';
+
+export const NIGHT_PHASE_ORDER: readonly NightPhase[] = [
+  'NIGHT_SPY',
+  'NIGHT_MYSTIC',
+  'NIGHT_TRICKSTER',
+  'NIGHT_BLIND_ASSASSIN',
+  'NIGHT_SHINOBI',
+];
+
+export function isNightPhase(phase: GamePhase): phase is NightPhase {
+  return (NIGHT_PHASE_ORDER as readonly string[]).includes(phase);
+}
+
+export function nightPhaseToCategory(phase: NightPhase): NinjaCardCategory {
+  switch (phase) {
+    case 'NIGHT_SPY':
+      return 'SPY';
+    case 'NIGHT_MYSTIC':
+      return 'MYSTIC';
+    case 'NIGHT_TRICKSTER':
+      return 'TRICKSTER';
+    case 'NIGHT_BLIND_ASSASSIN':
+      return 'BLIND_ASSASSIN';
+    case 'NIGHT_SHINOBI':
+      return 'SHINOBI';
+  }
+}
+
+export function nextNightPhase(phase: NightPhase): NightPhase | null {
+  const idx = NIGHT_PHASE_ORDER.indexOf(phase);
+  if (idx < 0 || idx >= NIGHT_PHASE_ORDER.length - 1) return null;
+  return NIGHT_PHASE_ORDER[idx + 1] ?? null;
+}
+
+export function isImmediatelyPlayableFromGraveDigger(card: NinjaCard): boolean {
+  return card.category !== 'REACTION' && card.category !== 'REVEAL';
+}
+
+export function getPlayer(state: GameState, playerId: string): PlayerState | undefined {
+  return state.players.find((p) => p.id === playerId);
+}
+
+export function getLivingPlayers(state: GameState): PlayerState[] {
+  return state.players.filter((p) => p.alive);
+}
+
+export function getMatchingCardsForPhase(
+  player: PlayerState,
+  phase: NightPhase,
+): NinjaCard[] {
+  const category = nightPhaseToCategory(phase);
+  return player.hand.filter((c) => c.category === category);
+}
+
+export function getReactionCards(player: PlayerState): NinjaCard[] {
+  return player.hand.filter(
+    (c) => c.kind === 'MIRROR_MONK' || c.kind === 'MARTYR',
+  );
+}
+
+export function formatHouseCard(card: HouseCard): string {
+  if (card.house === 'RONIN') return 'Ronin';
+  const label = card.house === 'LOTUS' ? 'Lotus' : 'Crane';
+  return `${label} ${card.rank}`;
+}
+
+export function appendLog(
+  state: GameState,
+  nowMs: number,
+  text: string,
+  visibility: LogVisibility = 'PUBLIC',
+): void {
+  const id = `log-${state.nextSeq++}`;
+  state.log.push({
+    id,
+    round: state.round?.number ?? 0,
+    phase: state.phase,
+    timestamp: nowMs,
+    text,
+    visibility,
+  });
+}
+
+export type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
+  ? Omit<T, K>
+  : never;
+
+export function deepClone<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => deepClone(item)) as unknown as T;
+  }
+  const out: Record<string, unknown> = {};
+  for (const key in value) {
+    if (Object.prototype.hasOwnProperty.call(value, key)) {
+      out[key] = deepClone((value as Record<string, unknown>)[key]);
+    }
+  }
+  return out as T;
+}
+
+export function addKnowledge(
+  state: GameState,
+  player: PlayerState,
+  entry: DistributiveOmit<PlayerKnowledgeEntry, 'id' | 'round'>,
+): void {
+  const id = `intel-${state.nextSeq++}`;
+  const round = state.round?.number ?? 0;
+  player.knowledge.push({ ...entry, id, round } as PlayerKnowledgeEntry);
+}
+
+export function drawHonorToken(state: GameState): HonorToken | null {
+  if (state.tokenBag.length > 0) {
+    return state.tokenBag.shift() ?? null;
+  }
+  if (state.reserveTokenBag.length > 0) {
+    return state.reserveTokenBag.shift() ?? null;
+  }
+  return null;
+}
+
+export function playerHonorTotal(player: PlayerState): number {
+  return player.tokens.reduce((sum, tok) => sum + tok.value, 0);
+}
+
+export function getValidTargetIds(
+  state: GameState,
+  actorId: string,
+  cardKind:
+    | 'SPY'
+    | 'MYSTIC'
+    | 'SHAPESHIFTER'
+    | 'TROUBLEMAKER'
+    | 'SPIRIT_MERCHANT'
+    | 'THIEF'
+    | 'JUDGE'
+    | 'BLIND_ASSASSIN'
+    | 'SHINOBI',
+): string[] {
+  const actor = getPlayer(state, actorId);
+  if (!actor) return [];
+
+  switch (cardKind) {
+    // Info-gathering cards can inspect any other player (dead players still keep hidden Houses)
+    case 'SPY':
+    case 'MYSTIC':
+    case 'TROUBLEMAKER':
+    case 'SPIRIT_MERCHANT':
+      return state.players.filter((p) => p.id !== actorId).map((p) => p.id);
+
+    // Shapeshifter says "two players" (may include self or any other player, alive or dead)
+    case 'SHAPESHIFTER':
+      return state.players.map((p) => p.id);
+
+    // Thief can take a token from any other player who strictly has more tokens than actor
+    case 'THIEF':
+      return state.players
+        .filter((p) => p.id !== actorId && p.tokens.length > actor.tokens.length)
+        .map((p) => p.id);
+
+    // Kill cards target another living player
+    case 'JUDGE':
+    case 'BLIND_ASSASSIN':
+    case 'SHINOBI':
+      return state.players
+        .filter((p) => p.id !== actorId && p.alive)
+        .map((p) => p.id);
+  }
+}
+
+export function getPhaseLabel(phase: NightPhase): string {
+  switch (phase) {
+    case 'NIGHT_SPY':
+      return 'Spy';
+    case 'NIGHT_MYSTIC':
+      return 'Mystic';
+    case 'NIGHT_TRICKSTER':
+      return 'Trickster';
+    case 'NIGHT_BLIND_ASSASSIN':
+      return 'Blind Assassin';
+    case 'NIGHT_SHINOBI':
+      return 'Shinobi';
+  }
+}
