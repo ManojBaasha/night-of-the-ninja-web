@@ -27,6 +27,8 @@ const adapter: MatchAdapter = {
   rulesVersion: "test-room-adapter",
   initialize: (ids) => ({ state: { stateSentinel, actors: [...ids] }, stepId: randomUUID() }),
   retire: ({ remainingUserIds }) => ({ state: { stateSentinel, actors: [...remainingUserIds] }, stepId: randomUUID() }),
+  apply: () => { throw new Error("The room adapter has no gameplay"); },
+  project: () => null,
 };
 const entropy = vi.fn<(limit: number) => number>(() => 0);
 const room = roomService(sql, { adapter, now: () => time, indexBelow: entropy });
