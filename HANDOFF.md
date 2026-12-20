@@ -1,6 +1,6 @@
 # Implementation handoff
 
-Current state is milestone 3 complete. Accounts, private rooms and Realtime delivery pass Gates 1–3 against local Supabase. Milestone 3 is ready for independent review. Run [milestone 4](prompts/04.md) only when authorized.
+Current state is milestone 3.1 complete. Accounts, private rooms and Realtime delivery pass Gates 1–3 against local Supabase. Run [milestone 4](prompts/04.md) only when authorized.
 
 | Milestone | Deliverable | Entry condition |
 |---|---|---|
@@ -118,3 +118,29 @@ The first live four-phone run was denied by Realtime’s RLS read probe, whose s
 The implementing model made a separate concurrency, authorization and recovery pass. Reviewed actor → room → match lock order, savepoint boundaries, the single atomic retirement transition and receipt replay after removal. Verified the signal function’s grant is limited to the app role, topics are resolved under the same row lock as rotation, and Auth and RLS agree on entitlement. Checked late acknowledgements against monotonic snapshots, abort handling across session changes, and polling/socket teardown. The review tightened receipt replay revalidation, uses elapsed time for access-token renewal, and suppresses revision updates when only one of several missing seats crosses the vote grace period.
 
 Physical iOS Safari, Android Chrome, backgrounding during an external call, native share-sheet completion and hosted Auth/HTTPS remain pending. Engine-specific choice interruption, checkpoint/redeal behavior, the simulations and completed browser matches remain scheduled for their specified gates. There are no outstanding Gate 3 automated failures. No game-engine implementation started here.
+
+### 2026-12-19 · Milestone 3.1
+
+Corrective pass on the independently reviewed `ac9b2d3` baseline. Added two production-build Chrome regressions in `tests/e2e/delivery.spec.ts`. Both failed against the baseline. The first readiness toggle reached the peer UI in 187 ms and was acknowledged in 92 ms. The second exceeded the test’s 1.5 s deadline. A first snapshot GET returning HTTP 503 left the lobby unavailable beyond 3.5 s with the private socket joined.
+
+- `src/server/signals/publish.ts` and `supabase/migrations/20261219000300_signal_retry.sql` keep the atomic 500 ms room limit. An active request whose current revision is throttled waits outside the transaction and retries once, adding up to about 505 ms of planned wait before its acknowledgement. The new claim checks for a current, open room and resolves the topic under the room lock. Superseded revisions stop there. Normal writes use one claim, throttled writes use at most two, and heartbeat still repairs missed messages. The transport contract is updated in `docs/server.md`.
+- `src/client/room-connection.ts` retries the first snapshot failure after 500 ms on a live connection. A successful heartbeat also requests a missing snapshot when its socket is healthy. The retry shares the existing in-flight GET and session binding, and teardown cancels it. Healthy rooms continue using their existing heartbeat interval.
+- `tests/integration/rooms.test.ts` verifies the atomic claim directly, including its retry hint and rejection of obsolete revisions. The rapid Chrome test checks that both real sockets receive the successive revisions and records elapsed time from initiating each click to peer badge visibility and HTTP acknowledgement.
+
+#### Verification
+
+Used local Supabase with the migration applied in place and fresh synthetic rooms. Chrome 158.0.8127.108 ran through Playwright with independent portrait contexts.
+
+| Command or case | Actual outcome |
+|---|---|
+| `pnpm exec supabase migration up --local` | Exit 0. Applied the corrective migration. The database confirmed app-role execute access, denial for `authenticated` and `anon`, and private-only Realtime. |
+| `pnpm lint`, `pnpm typecheck`, `pnpm build` | Exit 0. |
+| `pnpm test` | Exit 0. 34 passed. |
+| `pnpm test:integration` | Exit 0. 17 passed. |
+| `pnpm test:e2e` | Exit 0. 21 passed, 0 failed, 0 skipped in 3.1 minutes, including the two new regressions. Gate 3 replayed the 4-, 7- and 11-context lobbies, F1, F2, F4, F7 and P5–P6. F7 deliberately invalidated the refresh token and logged the expected `refresh_token_not_found` error. |
+| Rapid readiness | First reached the peer UI in 85 ms with acknowledgement in 71 ms. The throttled second reached the peer UI in 596 ms with acknowledgement in 500 ms. |
+| Initial snapshot 503 | Chrome observed one 503 then one successful snapshot response. The lobby became usable without input, room broadcasts, or a second subscription. |
+
+In a separate self-review, the implementing model checked that the mutation commits before the signal wait, the retry holds no row lock while waiting, and a concurrent topic rotation or newer revision prevents an obsolete send. The browser retry uses the same authenticated request path and monotonic snapshot adoption as other reads. Teardown aborts in-flight work and cancels the timer on session changes, denial and backgrounding.
+
+Physical-device and hosted checks listed above remain pending. No deployment or gameplay work in this pass.

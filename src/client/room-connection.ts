@@ -29,6 +29,8 @@ export function openRoomConnection(
   let enqueued = false;
   let heartbeatRunning = false;
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
+  let initialRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  let initialRetryUsed = false;
   let pollDelay = 0;
   let reconnecting = false;
 
@@ -49,6 +51,7 @@ export function openRoomConnection(
     detach();
     clearInterval(heartbeats);
     clearTimeout(pollTimer);
+    clearTimeout(initialRetryTimer);
     snapshot = undefined;
     binding = undefined;
   }
@@ -103,6 +106,7 @@ export function openRoomConnection(
   function adopt(view: RoomView, sessionId: string) {
     if (!valid({ selfId: view.selfId, sessionId })) return;
     if (view.revision < knownRevision || (snapshot && view.revision <= snapshot.revision)) return;
+    clearTimeout(initialRetryTimer);
     knownRevision = view.revision;
     changeTopic(view.topic);
     snapshot = view;
@@ -128,7 +132,13 @@ export function openRoomConnection(
       behind = (snapshot?.revision ?? -1) < knownRevision;
     } catch {
       if (!lifetime.signal.aborted) {
-        if (!snapshot) render({ kind: "unavailable" });
+        if (!snapshot) {
+          render({ kind: "unavailable" });
+          if (!initialRetryUsed && navigator.onLine) {
+            initialRetryUsed = true;
+            initialRetryTimer = setTimeout(() => { void fetchView(); }, 500);
+          }
+        }
         setReconnecting(true);
       }
     } finally {
@@ -234,7 +244,7 @@ export function openRoomConnection(
       }
       if (socket && socket.expiresAt - performance.now() < 90_000) void authorize();
       if (!hint.connected && !renew) void heartbeat();
-      if ((!snapshot && !renew) || (snapshot && snapshot.revision < knownRevision)) void fetchView();
+      if (snapshot ? snapshot.revision < knownRevision : !renew || socket?.healthy) void fetchView();
       if (snapshot && hint.connected && snapshot.revision === hint.revision) setReconnecting(false);
       return true;
     } catch {

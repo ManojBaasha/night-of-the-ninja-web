@@ -6,7 +6,6 @@ import postgres from "postgres";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { roomCommandSchema, type RoomView } from "@/lib/rooms";
 import { roomService, type MatchAdapter } from "@/server/rooms/service";
-import { publishRoomRevision } from "@/server/signals/publish";
 
 vi.mock("server-only", () => ({}));
 
@@ -319,6 +318,12 @@ describe("Gate 3 transaction and recovery matrix", () => {
 
   it("makes one atomic signal claim within the 500ms window and ignores an obsolete revision", async () => {
     const { service, table, input } = setupClock();
+    const claim = async (id: string, revision: number) => {
+      const [entry] = await sql<{ retry: number | null }[]>`
+        select private.signal_room_change(${id}, ${revision}) as retry
+      `;
+      return entry.retry;
+    };
     const readSignal = async (id: string) => {
       const [entry] = await sql<{ sent: Date | null }[]>`
         select last_signal_at as sent from private.rooms where id = ${id}
@@ -327,16 +332,17 @@ describe("Gate 3 transaction and recovery matrix", () => {
     };
     const { ids: [host, guest], id } = await table(2);
     const original = await service.view(host, id);
-    await Promise.all(Array.from({ length: 6 }, () => publishRoomRevision(sql, id, original.revision)));
+    const claims = await Promise.all(Array.from({ length: 6 }, () => claim(id, original.revision)));
+    expect(claims.filter((retry) => retry === null)).toHaveLength(1);
     const first = await readSignal(id);
     expect(first).toBeInstanceOf(Date);
     const ready = await service.command(guest, id, input(original, "READY", { ready: true }));
-    await publishRoomRevision(sql, id, ready.appliedRevision);
+    expect(await claim(id, ready.appliedRevision)).toBeGreaterThan(0);
     expect(await readSignal(id)).toEqual(first);
     await new Promise((resolve) => setTimeout(resolve, 525));
-    await publishRoomRevision(sql, id, original.revision);
+    expect(await claim(id, original.revision)).toBeNull();
     expect(await readSignal(id)).toEqual(first);
-    await publishRoomRevision(sql, id, ready.appliedRevision);
+    expect(await claim(id, ready.appliedRevision)).toBeNull();
     expect((await readSignal(id))!.getTime()).toBeGreaterThan(first!.getTime());
   });
 

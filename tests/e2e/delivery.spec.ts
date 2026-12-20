@@ -178,6 +178,68 @@ for (const count of [4, 7, 11]) {
   });
 }
 
+test("Gate 3.1 delivers rapid successive readiness changes within 1.5 seconds", async ({ browser }) => {
+  const table = await createTable(browser, 2);
+  const { host, guests: [guest], path, api } = table;
+  try {
+    const hostSocket = await watchSocket(host.page);
+    const guestSocket = await watchSocket(guest.page);
+    await Promise.all([host.page.goto(path), guest.page.goto(path)]);
+    await Promise.all([host, guest].map(({ page }) => expect(markReady(page)).toBeVisible()));
+    await expect.poll(() => [hostSocket.stats().joined, guestSocket.stats().joined]).toEqual([1, 1]);
+    await waitForSignalSlot();
+
+    async function toggle(actor: typeof host, observer: typeof guest) {
+      const startedAt = performance.now();
+      const acknowledgement = actor.page.waitForResponse(origin + api + "/commands").then(async (response) => {
+        const acknowledgedAt = performance.now();
+        expect(response.ok()).toBe(true);
+        return { acknowledgedAt, revision: (await response.json()).appliedRevision as number };
+      });
+      const convergence = playerRow(observer.page, actor.username).getByText("Ready", { exact: true })
+        .waitFor({ state: "visible", timeout: 1500 }).then(() => performance.now());
+      const [observedAt, { acknowledgedAt, revision }] = await Promise.all([
+        convergence, acknowledgement, markReady(actor.page).click(),
+      ]);
+      const latency = Math.round(observedAt - startedAt);
+      console.log(`Readiness revision: ${latency} ms to peer UI, ${Math.round(acknowledgedAt - startedAt)} ms to acknowledgement`);
+      expect(latency).toBeLessThanOrEqual(1500);
+      return { revision, startedAt, observedAt };
+    }
+
+    const first = await toggle(host, guest);
+    const second = await toggle(guest, host);
+    // The second action starts while the first signal's slot is still occupied.
+    expect(second.startedAt - first.startedAt).toBeLessThan(500);
+    expect(second.observedAt - first.observedAt).toBeLessThanOrEqual(1500);
+    expect(guestSocket.events.map(({ revision }) => revision)).toEqual([first.revision, second.revision]);
+    expect(hostSocket.events.map(({ revision }) => revision)).toEqual([first.revision, second.revision]);
+  } finally {
+    await table.close();
+  }
+});
+
+test("Gate 3.1 retries a failed first snapshot with a healthy private socket", async ({ browser }) => {
+  const table = await createTable(browser, 2);
+  const { guests: [{ page }], path, api } = table;
+  try {
+    const socket = await watchSocket(page);
+    const snapshots: number[] = [];
+    page.on("response", (response) => {
+      if (response.url() === origin + api && response.request().method() === "GET") snapshots.push(response.status());
+    });
+    await page.route(origin + api, (route) => route.fulfill({ status: 503 }), { times: 1 });
+    await page.goto(path);
+    await expect.poll(() => socket.stats().joined).toBe(1);
+    await expect(markReady(page)).toBeVisible({ timeout: 3500 });
+    expect(snapshots).toEqual([503, 200]);
+    expect(socket.events).toHaveLength(0);
+    expect(socket.stats()).toMatchObject({ joined: 1, joinAttempts: 1, active: 1, activePeak: 1 });
+  } finally {
+    await table.close();
+  }
+});
+
 test("F1 repairs a dropped signal by heartbeat and repeated real socket loss by polling", async ({ browser }) => {
   test.setTimeout(75_000);
   const table = await createTable(browser, 4);
