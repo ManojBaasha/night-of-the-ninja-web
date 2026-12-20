@@ -186,6 +186,7 @@ function cloneGameState(prev: GameState): GameState {
     finalStandings: prev.finalStandings
       ? prev.finalStandings.map((s) => ({ ...s, tokens: [...s.tokens] }))
       : null,
+    eliminations: { ...prev.eliminations },
     log: [...prev.log],
   };
 }

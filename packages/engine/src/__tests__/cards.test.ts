@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyAction,
   applyActionOrThrow,
+  getValidTargetIds,
   projectStateForPlayer,
 } from '../index.js';
 import { createScriptedNightState } from './test-helpers.js';
@@ -629,5 +630,212 @@ describe('All 13 Ninja Cards and Special Interactions', () => {
     expect(p1View.self!.knowledge).toEqual([]);
     const privateLogs = p1View.log.filter((e) => e.isPrivate);
     expect(privateLogs.every((e) => e.round === 2)).toBe(true);
+  });
+
+  it('enforces literal "another player" (no self) vs "a player" (self permitted) targeting', () => {
+    const state = createScriptedNightState({
+      phase: 'NIGHT_SPY',
+      players: [
+        { id: 'p1', house: L1, hand: ['spy-1'], tokenValues: [2] },
+        { id: 'p2', house: C1, hand: [], tokenValues: [2, 3] },
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+    });
+
+    // "another player" cards MUST exclude self
+    for (const kind of ['SPY', 'MYSTIC', 'TROUBLEMAKER', 'SPIRIT_MERCHANT', 'THIEF'] as const) {
+      expect(getValidTargetIds(state, 'p1', kind)).not.toContain('p1');
+    }
+
+    // "a player" / "two players" cards MUST permit self
+    for (const kind of ['SHAPESHIFTER', 'JUDGE', 'BLIND_ASSASSIN', 'SHINOBI'] as const) {
+      expect(getValidTargetIds(state, 'p1', kind)).toContain('p1');
+    }
+
+    // Spy rejecting self-target
+    let spyState = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['spy-1'],
+    });
+    for (const pid of ['p2', 'p3', 'p4']) {
+      spyState = applyActionOrThrow(spyState, {
+        type: 'DECLARE_PHASE_CARDS',
+        playerId: pid,
+        cardIds: [],
+      });
+    }
+    expect(
+      applyAction(spyState, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p1' }).ok,
+    ).toBe(false);
+  });
+
+  it('self-targeting with Blind Assassin + Martyr kills self, awards 1 Honor token, and excludes self-kill from eliminations', () => {
+    let state = createScriptedNightState({
+      phase: 'NIGHT_BLIND_ASSASSIN',
+      players: [
+        { id: 'p1', house: L2, hand: ['blind_assassin-1', 'martyr-c1'] },
+        { id: 'p2', house: C1, hand: [] },
+        { id: 'p3', house: L1, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+    });
+
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['blind_assassin-1'],
+    });
+    for (const pid of ['p2', 'p3', 'p4']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p1' });
+    expect(state.round!.nightStep).toBe('REACT');
+    expect(projectStateForPlayer(state, 'p1').prompt).toEqual({
+      kind: 'REACT_TO_KILL',
+      attackerId: 'p1',
+      sourceCardKind: 'BLIND_ASSASSIN',
+      playableReactionCardIds: ['martyr-c1'],
+    });
+
+    state = applyActionOrThrow(state, {
+      type: 'REACT_TO_KILL',
+      playerId: 'p1',
+      cardId: 'martyr-c1',
+    });
+
+    const p1 = state.players.find((p) => p.id === 'p1')!;
+    expect(p1.alive).toBe(false);
+    expect(p1.tokens).toHaveLength(1);
+    expect(state.eliminations['p1']).toBeUndefined();
+    expect(state.round!.nightStep).toBe('PHASE_END');
+  });
+
+  it('self-targeting with Blind Assassin + Mirror Monk kills self once with no loop and excludes self-kill from eliminations', () => {
+    let state = createScriptedNightState({
+      phase: 'NIGHT_BLIND_ASSASSIN',
+      players: [
+        { id: 'p1', house: L2, hand: ['blind_assassin-1', 'mirror_monk-c1'] },
+        { id: 'p2', house: C1, hand: [] },
+        { id: 'p3', house: L1, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+    });
+
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['blind_assassin-1'],
+    });
+    for (const pid of ['p2', 'p3', 'p4']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p1' });
+    expect(state.round!.nightStep).toBe('REACT');
+
+    state = applyActionOrThrow(state, {
+      type: 'REACT_TO_KILL',
+      playerId: 'p1',
+      cardId: 'mirror_monk-c1',
+    });
+
+    // Dies once, Mirror Monk consumed, NO second reaction chain, excluded from elimination stats
+    const p1 = state.players.find((p) => p.id === 'p1')!;
+    expect(p1.alive).toBe(false);
+    expect(p1.hand).toHaveLength(0);
+    expect(state.round!.pendingReaction).toBeNull();
+    expect(state.round!.nightStep).toBe('PHASE_END');
+    expect(state.eliminations['p1']).toBeUndefined();
+  });
+
+  it('Judge on self still ignores Mirror Monk and Martyr and excludes self-kill from eliminations', () => {
+    let state = createScriptedNightState({
+      phase: 'NIGHT_TRICKSTER',
+      players: [
+        { id: 'p1', house: L2, hand: ['judge-6', 'mirror_monk-c1', 'martyr-c1'] },
+        { id: 'p2', house: C1, hand: [] },
+        { id: 'p3', house: L1, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+    });
+
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['judge-6'],
+    });
+    for (const pid of ['p2', 'p3', 'p4']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p1' });
+
+    const p1 = state.players.find((p) => p.id === 'p1')!;
+    expect(p1.alive).toBe(false);
+    expect(p1.houseRevealed).toBe(true);
+    expect(p1.tokens).toHaveLength(0); // Martyr did NOT trigger
+    expect(state.round!.nightStep).toBe('PHASE_END'); // No REACT window
+    expect(state.eliminations['p1']).toBeUndefined();
+  });
+
+  it('Shinobi can target self (to inspect own House, spare, or self-strike) and credits non-self kills to final killer', () => {
+    // Part A: Shinobi self-inspect (even while locked by Shapeshifter!) then self-strike with Martyr
+    let state = createScriptedNightState({
+      phase: 'NIGHT_SHINOBI',
+      players: [
+        { id: 'p1', house: L2, hand: ['shinobi-1', 'martyr-c1'] },
+        { id: 'p2', house: C1, hand: ['shinobi-2'] },
+        { id: 'p3', house: L1, hand: ['mirror_monk-c1'] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+    });
+    state.players.find((p) => p.id === 'p1')!.houseInspectionLocked = true;
+
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['shinobi-1'],
+    });
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p2',
+      cardIds: ['shinobi-2'],
+    });
+    for (const pid of ['p3', 'p4']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+
+    // p1 inspects self -> sees actual current House in SHINOBI_DECIDE_KILL -> self-strikes -> Martyr!
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p1' });
+    expect(projectStateForPlayer(state, 'p1').prompt).toEqual({
+      kind: 'SHINOBI_DECIDE_KILL',
+      cardKind: 'SHINOBI',
+      targetId: 'p1',
+      houseCard: L2,
+    });
+    state = applyActionOrThrow(state, { type: 'SHINOBI_DECIDE', playerId: 'p1', kill: true });
+    state = applyActionOrThrow(state, {
+      type: 'REACT_TO_KILL',
+      playerId: 'p1',
+      cardId: 'martyr-c1',
+    });
+    expect(state.players.find((p) => p.id === 'p1')!.alive).toBe(false);
+    expect(state.players.find((p) => p.id === 'p1')!.tokens).toHaveLength(1);
+    expect(state.eliminations['p1']).toBeUndefined();
+
+    // Part B: p2 attacks p3 -> p3 reflects with Mirror Monk -> credits elimination to reflector p3 (not p2!)
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p2', targetId: 'p3' });
+    state = applyActionOrThrow(state, { type: 'SHINOBI_DECIDE', playerId: 'p2', kill: true });
+    state = applyActionOrThrow(state, {
+      type: 'REACT_TO_KILL',
+      playerId: 'p3',
+      cardId: 'mirror_monk-c1',
+    });
+    expect(state.players.find((p) => p.id === 'p2')!.alive).toBe(false);
+    expect(state.eliminations['p3']).toBe(1);
+    expect(state.eliminations['p2']).toBeUndefined();
   });
 });

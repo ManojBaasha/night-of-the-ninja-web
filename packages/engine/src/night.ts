@@ -373,6 +373,16 @@ export function advanceResolutionQueue(state: GameState, nowMs: number): void {
   enterPhaseEnd(state, nowMs);
 }
 
+function recordElimination(
+  state: GameState,
+  finalKillerId: string,
+  victimId: string,
+): void {
+  // Exclude self-kills (including self-reflections and self-Martyr) from elimination stats
+  if (finalKillerId === victimId) return;
+  state.eliminations[finalKillerId] = (state.eliminations[finalKillerId] ?? 0) + 1;
+}
+
 function openReactionWindow(
   state: GameState,
   attackerId: string,
@@ -501,12 +511,15 @@ export function handleSelectTarget(
     }
 
     case 'JUDGE': {
-      // Judge kills directly; Mirror Monks and Martyrs do NOT work on the Judge
+      // Judge kills directly; Mirror Monks and Martyrs do NOT work on the Judge (even on self)
       target.alive = false;
+      recordElimination(state, actor.id, target.id);
       appendLog(
         state,
         nowMs,
-        `${actor.name} (Judge) killed ${target.name}! (Reactions cannot stop the Judge.)`,
+        actor.id === target.id
+          ? `${actor.name} (Judge) killed themselves! (Reactions cannot stop the Judge.)`
+          : `${actor.name} (Judge) killed ${target.name}! (Reactions cannot stop the Judge.)`,
       );
       markPlayedCardResolved(state, pending.card.id);
       advanceResolutionQueue(state, nowMs);
@@ -1125,13 +1138,18 @@ export function handleReactToKill(
 
     if (chosen.kind === 'MIRROR_MONK') {
       attacker.alive = false;
+      // Reflector is the final killer (self-reflection kills once with no loop and is excluded from stats)
+      recordElimination(state, target.id, attacker.id);
       appendLog(
         state,
         nowMs,
-        `${target.name} revealed Mirror Monk! ${attacker.name} was KILLED instead!`,
+        target.id === attacker.id
+          ? `${target.name} revealed Mirror Monk on their own attack and was KILLED!`
+          : `${target.name} revealed Mirror Monk! ${attacker.name} was KILLED instead!`,
       );
     } else if (chosen.kind === 'MARTYR') {
       target.alive = false;
+      recordElimination(state, attacker.id, target.id);
       const token = drawHonorToken(state);
       if (token) {
         target.tokens.push(token);
@@ -1145,15 +1163,20 @@ export function handleReactToKill(
       appendLog(
         state,
         nowMs,
-        `${target.name} revealed Martyr! They were killed by ${attacker.name}, but gained an Honor token!`,
+        target.id === attacker.id
+          ? `${target.name} revealed Martyr on their own attack, died, and gained an Honor token!`
+          : `${target.name} revealed Martyr! They were killed by ${attacker.name}, but gained an Honor token!`,
       );
     }
   } else {
     target.alive = false;
+    recordElimination(state, attacker.id, target.id);
     appendLog(
       state,
       nowMs,
-      `${target.name} was killed by ${attacker.name} (${reaction.sourceCard.name}).`,
+      target.id === attacker.id
+        ? `${target.name} killed themselves (${reaction.sourceCard.name}).`
+        : `${target.name} was killed by ${attacker.name} (${reaction.sourceCard.name}).`,
     );
   }
 

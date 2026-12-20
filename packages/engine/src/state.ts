@@ -173,6 +173,8 @@ export interface GameState {
   winnerIds: string[];
   /** Populated ONLY at GAME_OVER with competition ranking (1, 1, 3) */
   finalStandings: FinalStanding[] | null;
+  /** Non-self eliminations attributed to the final killer (reflector for Mirror Monk; self-kills excluded) */
+  eliminations: Record<string, number>;
   log: GameLogEntry[];
   nextSeq: number;
 }
@@ -214,6 +216,7 @@ export function createInitialGameState(options: CreateGameOptions): GameState {
     lastRoundSummary: null,
     winnerIds: [],
     finalStandings: null,
+    eliminations: {},
     log: [],
     nextSeq: 2,
   };

@@ -173,12 +173,12 @@ export function getValidTargetIds(
         .filter((p) => p.id !== actorId && p.tokens.length > actor.tokens.length)
         .map((p) => p.id);
 
-    // Kill cards target another living player
+    // Cards worded "a player" permit self-targeting (must be living for kills)
     case 'JUDGE':
     case 'BLIND_ASSASSIN':
     case 'SHINOBI':
       return state.players
-        .filter((p) => p.id !== actorId && p.alive)
+        .filter((p) => p.alive)
         .map((p) => p.id);
   }
 }
