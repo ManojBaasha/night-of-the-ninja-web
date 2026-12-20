@@ -90,6 +90,11 @@ for (const vp of VIEWPORTS) {
         if (screen.id === 'lobby') {
           await expect(page.getByTestId('room-settings-panel')).toBeVisible();
           await expect(page.getByTestId('setting-winning-honor')).toHaveText('10');
+          // Verify zero default browser number inputs remain
+          await expect(page.locator('input[type="number"]')).toHaveCount(0);
+          await expect(
+            page.getByRole('button', { name: 'Increase House View seconds' }),
+          ).toBeVisible();
         }
 
         if (screen.hasTable) {

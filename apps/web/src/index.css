@@ -290,6 +290,68 @@
     0 0 0 2px color-mix(in srgb, var(--color-gold-seal) 35%, transparent);
 }
 
+/* Hide default browser number spinners globally as defense-in-depth */
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* Custom thin rounded cut-paper scrollbars (Chrome, Edge, Safari, Firefox) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-gold-seal) var(--color-night-deep);
+}
+
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-track {
+  background: color-mix(in srgb, var(--color-night-deep) 82%, transparent);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--color-gold-seal) 72%, transparent);
+  border-radius: 9999px;
+  border: 1.5px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--color-gold-bright);
+  border: 1.5px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Warm washi scrollbar track inside the guidebook */
+.paper-surface,
+.paper-surface * {
+  scrollbar-color: var(--color-gold-deep) var(--color-washi-inset);
+}
+
+.paper-surface *::-webkit-scrollbar-track {
+  background: color-mix(in srgb, var(--color-washi-inset) 70%, transparent);
+}
+
+.paper-surface *::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--color-gold-deep) 65%, transparent);
+}
+
+.paper-surface *::-webkit-scrollbar-thumb:hover {
+  background: var(--color-gold-seal);
+}
+
 /* Hide scrollbars nicely on sticky horizontal mobile chapter tabs while keeping swipe smooth */
 .no-scrollbar {
   scrollbar-width: none;

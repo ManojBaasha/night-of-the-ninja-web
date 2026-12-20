@@ -7,6 +7,7 @@ import {
   type RoomSettingsPresetKey,
 } from '@notn/shared';
 import { buildResponsiveSrcSet, getStandeeArtBase } from '../lib/theme.js';
+import { NumberStepper } from './NumberStepper.js';
 import { ShurikenTokenIcon } from './PhaseIcon.js';
 import { TableBackground } from './TableBackground.js';
 
@@ -118,11 +119,9 @@ export function LobbyScreen({
     key: (typeof TIMER_FIELDS)[number]['key'],
     minSec: number,
     maxSec: number,
-    raw: string,
+    nextSec: number,
   ) => {
-    const parsed = Number.parseInt(raw, 10);
-    if (!Number.isFinite(parsed)) return;
-    const clamped = Math.max(minSec, Math.min(maxSec, parsed));
+    const clamped = Math.max(minSec, Math.min(maxSec, nextSec));
     updateSettings({ [key]: clamped * 1_000 });
   };
 
@@ -135,7 +134,7 @@ export function LobbyScreen({
     <div className="safe-shell relative flex flex-col items-center justify-center px-4 py-6">
       <TableBackground mood="night" />
 
-      <div className="paper-panel paper-deckled relative z-10 w-full max-w-2xl space-y-5 overflow-hidden rounded-2xl border p-5 backdrop-blur-md">
+      <div className="paper-panel paper-deckled relative z-10 w-full max-w-3xl space-y-5 overflow-hidden rounded-2xl border p-5 backdrop-blur-md">
         {/* Room code & link */}
         <div className="relative flex flex-wrap items-center justify-between gap-3 border-b border-night-rim/45 pb-4">
           <div>
@@ -281,38 +280,20 @@ export function LobbyScreen({
             </div>
 
             {/* Honor to Win */}
-            <div className="flex items-center gap-1.5 rounded-lg border border-gold-seal/45 bg-night-deep/65 px-2.5 py-1">
+            <div className="flex items-center gap-2 rounded-lg border border-gold-seal/45 bg-night-deep/65 px-2.5 py-1.5">
               <ShurikenTokenIcon className="h-3.5 w-3.5" />
               <span className="text-[0.68rem] font-semibold text-moon-muted">
                 Honor to Win
               </span>
               {isHost ? (
-                <div className="ml-1 flex items-center gap-1">
-                  <button
-                    type="button"
-                    aria-label="Decrease Honor to Win"
-                    disabled={settings.winningHonorScore <= 4}
-                    onClick={() => handleHonorChange(settings.winningHonorScore - 1)}
-                    className="btn-tab h-6 w-6 text-xs"
-                  >
-                    −
-                  </button>
-                  <span
-                    data-testid="setting-winning-honor"
-                    className="min-w-6 text-center font-mono text-xs font-extrabold text-gold-bright"
-                  >
-                    {settings.winningHonorScore}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Increase Honor to Win"
-                    disabled={settings.winningHonorScore >= 30}
-                    onClick={() => handleHonorChange(settings.winningHonorScore + 1)}
-                    className="btn-tab h-6 w-6 text-xs"
-                  >
-                    +
-                  </button>
-                </div>
+                <NumberStepper
+                  value={settings.winningHonorScore}
+                  min={4}
+                  max={30}
+                  label="Honor to Win"
+                  valueTestId="setting-winning-honor"
+                  onChange={handleHonorChange}
+                />
               ) : (
                 <span
                   data-testid="setting-winning-honor"
@@ -363,13 +344,13 @@ export function LobbyScreen({
             </button>
           </div>
 
-          {/* Per-step timer lengths */}
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {/* Per-step timer lengths (custom paper steppers, zero browser number spinners) */}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {TIMER_FIELDS.map((field) => {
               const sec = Math.round(settings[field.key] / 1_000);
               const disabledByOff = !settings.timersEnabled && field.decisionStep;
               return (
-                <label
+                <div
                   key={field.key}
                   className={`flex items-center justify-between gap-2 rounded-lg border border-night-rim/45 bg-night-deep/55 px-2.5 py-1.5 text-[0.7rem] ${
                     disabledByOff ? 'opacity-50' : ''
@@ -379,32 +360,28 @@ export function LobbyScreen({
                     {field.label}
                   </span>
                   {isHost ? (
-                    <div className="flex shrink-0 items-center gap-1">
-                      <input
-                        type="number"
-                        min={field.minSec}
-                        max={field.maxSec}
-                        value={sec}
-                        disabled={disabledByOff}
-                        onChange={(e) =>
-                          handleTimerSecondsChange(
-                            field.key,
-                            field.minSec,
-                            field.maxSec,
-                            e.target.value,
-                          )
-                        }
-                        aria-label={`${field.label} seconds`}
-                        className="paper-input w-12 px-1.5 py-0.5 text-right font-mono text-xs font-bold text-moon-cream disabled:opacity-60"
-                      />
-                      <span className="text-[0.65rem] text-moon-dim">s</span>
-                    </div>
+                    <NumberStepper
+                      value={sec}
+                      min={field.minSec}
+                      max={field.maxSec}
+                      unit="s"
+                      disabled={disabledByOff}
+                      label={`${field.label} seconds`}
+                      onChange={(nextSec) =>
+                        handleTimerSecondsChange(
+                          field.key,
+                          field.minSec,
+                          field.maxSec,
+                          nextSec,
+                        )
+                      }
+                    />
                   ) : (
                     <span className="shrink-0 font-mono text-xs font-bold text-moon-cream">
                       {disabledByOff ? 'Off' : `${sec}s`}
                     </span>
                   )}
-                </label>
+                </div>
               );
             })}
           </div>
