@@ -8,7 +8,7 @@ export function TableBackground({ mood = 'night' }: TableBackgroundProps) {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#0b0d14]"
+      className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-night-deep"
     >
       <picture className="block h-full w-full">
         <source
@@ -26,11 +26,11 @@ export function TableBackground({ mood = 'night' }: TableBackgroundProps) {
         <img
           src={`/art/${prefix}-landscape-1920.webp`}
           alt=""
-          className="h-full w-full object-cover opacity-90 transition-opacity duration-500"
+          className="h-full w-full object-cover opacity-92 transition-opacity duration-500"
         />
       </picture>
-      {/* Subtle vignette for contrast while keeping the cut-paper scenery rich */}
-      <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-black/15 to-black/55" />
+      {/* Subtle indigo night vignette — never pure black */}
+      <div className="absolute inset-0 bg-gradient-to-b from-night-deep/45 via-night-deep/15 to-night-deep/60" />
     </div>
   );
 }

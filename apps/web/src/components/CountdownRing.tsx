@@ -20,12 +20,12 @@ export function CountdownRing({
     <div
       data-testid="countdown-ring"
       aria-label={paused ? 'Timer paused' : `${secondsLeft} seconds remaining`}
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 ${
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 shadow-sm ${
         paused
-          ? 'border-stone-600 bg-stone-900/90 text-stone-300'
+          ? 'border-night-rim bg-night-slate/90 text-moon-muted'
           : urgent
-            ? 'border-rose-400/70 bg-rose-950/75 text-rose-100'
-            : 'border-amber-400/50 bg-stone-950/85 text-amber-100'
+            ? 'border-seal-crimson bg-seal-crimson/35 text-moon-cream'
+            : 'border-gold-seal/65 bg-night-indigo/90 text-moon-cream'
       }`}
     >
       <svg viewBox="0 0 30 30" className="h-5 w-5 -rotate-90" aria-hidden="true">
@@ -43,7 +43,7 @@ export function CountdownRing({
           cy="15"
           r={radius}
           fill="none"
-          stroke={urgent ? '#fb7185' : '#fbbf24'}
+          stroke={urgent ? '#e06c75' : '#c8a256'}
           strokeWidth="3"
           strokeLinecap="round"
           strokeDasharray={circumference}

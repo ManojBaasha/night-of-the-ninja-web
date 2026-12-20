@@ -69,25 +69,25 @@ export function SeatMenuModal({
       aria-modal="true"
       aria-label="Seat & Rejoin Menu"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-3 backdrop-blur-sm sm:items-center"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-night-deep/80 p-3 backdrop-blur-sm sm:items-center"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md space-y-4 rounded-2xl border border-stone-700 bg-stone-950 p-4 shadow-2xl"
+        className="paper-panel paper-deckled w-full max-w-md space-y-4 overflow-hidden rounded-2xl border p-4"
       >
-        <div className="flex items-center justify-between border-b border-stone-800 pb-3">
+        <div className="relative flex items-center justify-between border-b border-night-rim/50 pb-3">
           <div>
-            <h2 className="text-sm font-bold text-amber-200">
+            <h2 className="font-brush text-base text-gold-bright">
               Seat & Device Transfer
             </h2>
-            <p className="text-[0.7rem] text-stone-400">
+            <p className="text-[0.7rem] text-moon-dim">
               Room {roomCode} · Private device controls
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-semibold text-stone-200 hover:bg-stone-800"
+            className="btn-tab px-2.5 py-1 text-xs"
           >
             Close
           </button>
@@ -95,35 +95,35 @@ export function SeatMenuModal({
 
         {/* Private Rejoin Code for currently seated player */}
         {playerId && rejoinCode && (
-          <section className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-950/20 p-3">
+          <section className="paper-sheet relative space-y-2 rounded-xl border border-gold-seal/45 p-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-gold-bright">
                 Your Private Rejoin Code
               </h3>
               <button
                 type="button"
                 onClick={() => setRevealed((r) => !r)}
-                className="text-[0.7rem] font-semibold text-amber-200 underline"
+                className="text-[0.7rem] font-semibold text-gold-bright underline underline-offset-2"
               >
                 {revealed ? 'Hide' : 'Reveal'}
               </button>
             </div>
-            <div className="flex items-center justify-between gap-2 rounded-lg bg-black/50 px-3 py-2">
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-night-rim/45 bg-night-deep/75 px-3 py-2">
               <span
                 data-testid="private-rejoin-code"
-                className="font-mono text-lg font-black tracking-[0.2em] text-stone-100"
+                className="font-mono text-lg font-black tracking-[0.2em] text-moon-cream"
               >
                 {revealed ? formatCode(rejoinCode) : '•••-•••'}
               </span>
               <button
                 type="button"
                 onClick={handleCopy}
-                className="rounded-md border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-[0.7rem] font-semibold text-amber-200 hover:bg-amber-500/25"
+                className="btn-tab btn-tab-gold px-2.5 py-1 text-[0.7rem]"
               >
                 {copied ? 'Copied!' : 'Copy'}
               </button>
             </div>
-            <p className="text-[0.7rem] text-stone-400">
+            <p className="text-[0.7rem] text-moon-muted">
               Keep this secret! Enter it on another phone or laptop to take over
               your seat (this device will be disconnected automatically).
             </p>
@@ -134,9 +134,9 @@ export function SeatMenuModal({
         {!playerId && (
           <form
             onSubmit={handleClaim}
-            className="space-y-2 rounded-xl border border-stone-800 bg-stone-900/70 p-3"
+            className="paper-sheet relative space-y-2 rounded-xl border border-night-rim/55 p-3"
           >
-            <h3 className="text-xs font-bold uppercase tracking-wider text-stone-200">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-moon-cream">
               Claim Your Seat With Rejoin Code
             </h3>
             <div className="flex gap-2">
@@ -150,16 +150,16 @@ export function SeatMenuModal({
                 }
                 maxLength={7}
                 placeholder="ABC-234"
-                className="flex-1 rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 font-mono text-sm font-bold uppercase tracking-widest text-amber-200 placeholder:text-stone-600 focus:border-amber-400 focus:outline-none"
+                className="paper-input flex-1 px-3 py-2 font-mono text-sm font-bold uppercase tracking-widest text-gold-bright"
               />
               <button
                 type="submit"
-                className="rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-bold text-stone-950 hover:bg-amber-400"
+                className="btn-seal px-3.5 py-2 text-xs"
               >
                 Rejoin
               </button>
             </div>
-            <p className="text-[0.7rem] text-stone-400">
+            <p className="text-[0.7rem] text-moon-muted">
               Or ask the host to reassign your disconnected seat to this device.
             </p>
           </form>
@@ -167,27 +167,27 @@ export function SeatMenuModal({
 
         {/* Host-only: Reassign a disconnected seat to a waiting new connection */}
         {isHost && (
-          <section className="space-y-2.5 rounded-xl border border-stone-800 bg-stone-900/70 p-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-sky-300">
+          <section className="paper-sheet relative space-y-2.5 rounded-xl border border-night-rim/55 p-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-gold-bright">
               Host · Reassign Disconnected Seat
             </h3>
             {disconnectedSeats.length === 0 ? (
-              <p className="text-xs text-stone-400">
+              <p className="text-xs text-moon-muted">
                 All seated players are currently connected.
               </p>
             ) : waitingGuests.length === 0 ? (
-              <p className="text-xs text-stone-400">
+              <p className="text-xs text-moon-muted">
                 {disconnectedSeats.length} seat(s) disconnected. Have the player
                 open the room link on their new device first so it appears here.
               </p>
             ) : (
               <div className="space-y-2">
-                <label className="block text-[0.7rem] text-stone-300">
+                <label className="block text-[0.7rem] text-moon-muted">
                   Disconnected Seat
                   <select
                     value={effectiveSeatId}
                     onChange={(e) => setSelectedSeatId(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-xs text-stone-100"
+                    className="paper-input mt-1 w-full px-2.5 py-1.5 text-xs"
                   >
                     {disconnectedSeats.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -197,12 +197,12 @@ export function SeatMenuModal({
                   </select>
                 </label>
 
-                <label className="block text-[0.7rem] text-stone-300">
+                <label className="block text-[0.7rem] text-moon-muted">
                   New Connected Device
                   <select
                     value={effectiveGuestId}
                     onChange={(e) => setSelectedGuestId(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-xs text-stone-100"
+                    className="paper-input mt-1 w-full px-2.5 py-1.5 text-xs"
                   >
                     {waitingGuests.map((g) => (
                       <option key={g.connectionId} value={g.connectionId}>
@@ -219,7 +219,7 @@ export function SeatMenuModal({
                     onReassignSeat(effectiveSeatId, effectiveGuestId);
                     onClose();
                   }}
-                  className="w-full rounded-lg bg-sky-500 px-3 py-2 text-xs font-bold text-stone-950 hover:bg-sky-400 disabled:opacity-40"
+                  className="btn-seal w-full px-3 py-2 text-xs"
                 >
                   Reassign Seat to Device
                 </button>

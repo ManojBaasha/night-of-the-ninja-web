@@ -71,7 +71,7 @@ const STEPS = [
     title: '3. No-Tell Pacing & First to 10 Honor',
     body: 'Every living player answers Play or Pass in every phase so timing never gives you away. When the Dawn Reveal ends, members of the winning House draw Honor shurikens. First to 10+ Honor at round end wins!',
     badges: (
-      <div className="flex items-center justify-center gap-2 pt-1 text-xs font-bold text-amber-200">
+      <div className="flex items-center justify-center gap-2 pt-1 text-xs font-bold text-gold-bright">
         <ShurikenTokenIcon className="h-5 w-5" />
         <span>2, 3, or 4 Honor each · Win at 10+</span>
       </div>
@@ -98,13 +98,13 @@ export function TutorialOverlay({ open, onClose }: TutorialOverlayProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Quick Tutorial"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-night-deep/80 p-4 backdrop-blur-sm"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.94, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.25 }}
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-amber-400/40 bg-stone-950 shadow-2xl"
+        className="paper-panel paper-deckled w-full max-w-md overflow-hidden rounded-2xl border"
       >
         <div className="relative h-24 overflow-hidden">
           <img
@@ -112,24 +112,24 @@ export function TutorialOverlay({ open, onClose }: TutorialOverlayProps) {
             alt=""
             className="h-full w-full object-cover"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/40 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-night-indigo via-night-indigo/40 to-transparent" />
           <div className="absolute bottom-2 left-4 right-4 flex items-center justify-between">
-            <span className="font-brush text-lg text-amber-200 drop-shadow">
+            <span className="font-brush text-lg text-gold-bright drop-shadow">
               Quick Guide ({stepIdx + 1}/{STEPS.length})
             </span>
             <button
               type="button"
               onClick={finish}
-              className="rounded-lg border border-stone-600/80 bg-stone-950/80 px-2.5 py-1 text-xs font-semibold text-stone-200 hover:bg-stone-800"
+              className="btn-tab px-2.5 py-1 text-xs"
             >
               Skip
             </button>
           </div>
         </div>
 
-        <div className="space-y-3 p-5 text-center">
-          <h2 className="font-brush text-xl text-stone-50">{step.title}</h2>
-          <p className="text-xs leading-relaxed text-stone-300">{step.body}</p>
+        <div className="relative space-y-3 p-5 text-center">
+          <h2 className="font-brush text-xl text-moon-cream">{step.title}</h2>
+          <p className="text-xs leading-relaxed text-moon-muted">{step.body}</p>
           {step.badges}
 
           <div className="flex items-center justify-between pt-3">
@@ -137,7 +137,7 @@ export function TutorialOverlay({ open, onClose }: TutorialOverlayProps) {
               type="button"
               disabled={stepIdx === 0}
               onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
-              className="rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-semibold text-stone-300 disabled:opacity-30"
+              className="btn-tab px-3 py-1.5 text-xs"
             >
               Back
             </button>
@@ -146,8 +146,8 @@ export function TutorialOverlay({ open, onClose }: TutorialOverlayProps) {
               {STEPS.map((_, idx) => (
                 <span
                   key={idx}
-                  className={`h-1.5 w-4 rounded-full ${
-                    idx === stepIdx ? 'bg-amber-400' : 'bg-stone-700'
+                  className={`h-1.5 w-4 rounded-full transition-colors ${
+                    idx === stepIdx ? 'bg-gold-seal' : 'bg-night-rim/60'
                   }`}
                 />
               ))}
@@ -157,7 +157,7 @@ export function TutorialOverlay({ open, onClose }: TutorialOverlayProps) {
               <button
                 type="button"
                 onClick={finish}
-                className="rounded-xl bg-amber-500 px-4 py-1.5 text-xs font-bold text-stone-950 hover:bg-amber-400"
+                className="btn-seal px-4 py-1.5 text-xs"
               >
                 Start Playing
               </button>
@@ -165,7 +165,7 @@ export function TutorialOverlay({ open, onClose }: TutorialOverlayProps) {
               <button
                 type="button"
                 onClick={() => setStepIdx((i) => i + 1)}
-                className="rounded-xl bg-amber-500 px-4 py-1.5 text-xs font-bold text-stone-950 hover:bg-amber-400"
+                className="btn-seal px-4 py-1.5 text-xs"
               >
                 Next
               </button>

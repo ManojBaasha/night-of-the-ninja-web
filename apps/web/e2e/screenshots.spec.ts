@@ -118,6 +118,36 @@ for (const vp of VIEWPORTS) {
           path: join(SCREENSHOT_DIR, `${screen.id}-${vp.width}w.png`),
           fullPage: false,
         });
+
+        // Verify Guidebook chapter nav stays pinned/in-view while the rules content scrolls
+        if (screen.id === 'guidebook') {
+          const nav = page.getByTestId('guidebook-chapter-nav');
+          const scroller = page.getByTestId('guidebook-rules-scroll');
+          await expect(nav).toBeVisible();
+          await expect(scroller).toBeVisible();
+
+          const beforeBox = await nav.boundingBox();
+          expect(beforeBox).not.toBeNull();
+
+          // Switch to the longest chapter ("FAQ & Tricky Cases") so scrolling is guaranteed at all 4 viewports
+          await nav.getByRole('button', { name: 'FAQ & Tricky Cases' }).click();
+          await page.waitForTimeout(100);
+
+          const scrollResult = await scroller.evaluate((el) => {
+            const maxScroll = el.scrollHeight - el.clientHeight;
+            el.scrollTop = maxScroll;
+            return { scrollTop: el.scrollTop, maxScroll };
+          });
+          expect(scrollResult.maxScroll).toBeGreaterThan(20);
+          expect(scrollResult.scrollTop).toBeGreaterThan(20);
+
+          const afterBox = await nav.boundingBox();
+          expect(afterBox).not.toBeNull();
+          // Chapter nav must stay in the viewport and pinned at the same vertical position
+          expect(afterBox!.y).toBeGreaterThanOrEqual(0);
+          expect(afterBox!.y + afterBox!.height).toBeLessThanOrEqual(vp.height);
+          expect(Math.abs(afterBox!.y - beforeBox!.y)).toBeLessThanOrEqual(2);
+        }
       });
     }
   });

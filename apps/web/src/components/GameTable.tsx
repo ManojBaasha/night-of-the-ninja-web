@@ -198,21 +198,21 @@ export function GameTable({
 
       {/* Top HUD Bar */}
       <header
-        className={`safe-top relative z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 backdrop-blur-md transition-colors ${
+        className={`safe-top relative z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 shadow-md backdrop-blur-md transition-colors ${
           myTurn
-            ? 'border-amber-400/70 bg-stone-950/85'
-            : 'border-stone-800/80 bg-stone-950/80'
+            ? 'border-gold-seal/70 bg-night-indigo/92'
+            : 'border-night-rim/50 bg-night-indigo/86'
         }`}
       >
         <div className="flex items-center gap-2">
-          <span className="rounded bg-amber-500/20 px-2 py-0.5 font-mono text-xs font-bold tracking-widest text-amber-200">
+          <span className="rounded border border-gold-seal/45 bg-night-slate/90 px-2 py-0.5 font-mono text-xs font-bold tracking-widest text-gold-bright">
             {view.roomCode}
           </span>
           <span
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-xs font-bold ${
               phaseStyle
                 ? phaseStyle.badge
-                : 'border-stone-700 bg-stone-900 text-stone-100'
+                : 'border-night-rim/70 bg-night-slate/90 text-moon-cream'
             }`}
           >
             {activeCat && <CategoryIcon category={activeCat} className="h-3.5 w-3.5" />}
@@ -221,7 +221,7 @@ export function GameTable({
             </span>
           </span>
           {view.paused && (
-            <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[0.65rem] font-bold uppercase text-rose-200">
+            <span className="rounded bg-seal-crimson/40 px-1.5 py-0.5 text-[0.65rem] font-bold uppercase text-moon-cream ring-1 ring-seal-crimson/70">
               Paused
             </span>
           )}
@@ -231,7 +231,7 @@ export function GameTable({
           {view.submissionProgress && (
             <span
               data-testid="submission-progress"
-              className="rounded-lg border border-stone-700 bg-stone-900 px-2 py-1 text-[0.7rem] font-semibold text-stone-200"
+              className="rounded-lg border border-night-rim/65 bg-night-deep/75 px-2 py-1 text-[0.7rem] font-semibold text-moon-cream"
             >
               Locked: {view.submissionProgress.submitted}/{view.submissionProgress.total}
             </span>
@@ -251,7 +251,7 @@ export function GameTable({
               onClick={() =>
                 onAction({ type: 'TOGGLE_PAUSE', playerId: playerId! })
               }
-              className="rounded-lg border border-stone-700 bg-stone-900 px-2 py-1 text-[0.7rem] font-semibold text-stone-200 hover:bg-stone-800"
+              className="btn-tab px-2.5 py-1 text-[0.7rem]"
             >
               {view.paused ? 'Resume' : 'Pause'}
             </button>
@@ -260,7 +260,7 @@ export function GameTable({
           <button
             type="button"
             onClick={() => setIntelOpen(true)}
-            className="rounded-lg border border-stone-700 bg-stone-900 px-2 py-1 text-[0.7rem] font-semibold text-amber-200 hover:bg-stone-800"
+            className="btn-tab btn-tab-gold px-2.5 py-1 text-[0.7rem]"
           >
             Intel ({self?.knowledge.length ?? 0})
           </button>
@@ -268,7 +268,7 @@ export function GameTable({
           <button
             type="button"
             onClick={onOpenSeatMenu}
-            className="rounded-lg border border-stone-700 bg-stone-900 px-2 py-1 text-[0.7rem] font-semibold text-sky-200 hover:bg-stone-800"
+            className="btn-tab px-2.5 py-1 text-[0.7rem]"
           >
             Seat
           </button>
@@ -276,7 +276,7 @@ export function GameTable({
           <button
             type="button"
             onClick={onOpenGuidebook}
-            className="rounded-lg border border-stone-700 bg-stone-900 px-2 py-1 text-[0.7rem] font-semibold text-stone-200 hover:bg-stone-800"
+            className="btn-tab px-2.5 py-1 text-[0.7rem]"
           >
             Guide
           </button>
@@ -285,7 +285,7 @@ export function GameTable({
             type="button"
             onClick={onToggleMute}
             aria-label={muted ? 'Unmute sound' : 'Mute sound'}
-            className="rounded-lg border border-stone-700 bg-stone-900 px-2 py-1 text-[0.7rem] font-semibold text-stone-200 hover:bg-stone-800"
+            className="btn-tab px-2.5 py-1 text-[0.7rem]"
           >
             {muted ? 'Muted' : 'SFX'}
           </button>
@@ -293,7 +293,7 @@ export function GameTable({
       </header>
 
       {error && (
-        <div className="z-30 bg-rose-950/90 px-3 py-1.5 text-center text-xs font-medium text-rose-200">
+        <div className="relative z-30 border-b border-seal-crimson/60 bg-seal-crimson/85 px-3 py-1.5 text-center text-xs font-medium text-moon-cream">
           {error}
         </div>
       )}
@@ -326,7 +326,7 @@ export function GameTable({
       {/* Sticky Bottom Hand Tray */}
       <footer
         data-testid="bottom-hand-tray"
-        className="safe-bottom relative z-30 shrink-0 border-t border-stone-800/85 bg-stone-950/86 px-3 pt-2 backdrop-blur-md"
+        className="safe-bottom relative z-30 shrink-0 border-t border-night-rim/55 bg-night-indigo/90 px-3 pt-2 shadow-[0_-8px_22px_rgba(6,11,20,0.45)] backdrop-blur-md"
       >
         {self ? (
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
@@ -338,11 +338,11 @@ export function GameTable({
                   soundManager.play('house-flip');
                   setOwnHouseHidden((h) => !h);
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-left text-xs font-bold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-left text-xs font-bold shadow-sm transition ${
                   self.houseInspectionLocked && !self.seenHouseCard
-                    ? 'border-rose-500/50 bg-rose-950/50 text-rose-200'
+                    ? 'border-seal-crimson/70 bg-seal-crimson/30 text-moon-cream'
                     : ownHouseHidden || !self.seenHouseCard
-                      ? 'border-stone-700 bg-stone-900 text-stone-300'
+                      ? 'border-night-rim bg-night-slate text-moon-muted'
                       : houseBadgeClass(self.seenHouseCard)
                 }`}
               >
@@ -365,12 +365,12 @@ export function GameTable({
                 initial={{ scale: 1.2 }}
                 animate={{ scale: 1 }}
                 transition={{ duration: 0.25 }}
-                className="inline-flex items-center gap-1.5 text-[0.72rem] text-amber-200"
+                className="inline-flex items-center gap-1.5 text-[0.72rem] text-gold-bright"
               >
                 <ShurikenTokenIcon className="h-4 w-4" />
                 <span className="font-bold">{self.totalHonor} pts</span>
                 {self.tokens.length > 0 && (
-                  <span className="text-stone-400">
+                  <span className="text-moon-dim">
                     ({self.tokens.join('+')})
                   </span>
                 )}
@@ -380,7 +380,7 @@ export function GameTable({
             {/* Hand cards (5:7 aspect ratio, tap any card to explain!) */}
             <div className="flex items-center gap-2 overflow-x-auto py-0.5">
               {self.hand.length === 0 ? (
-                <span className="text-xs text-stone-500">
+                <span className="text-xs text-moon-dim">
                   No cards in hand
                 </span>
               ) : (
@@ -397,7 +397,7 @@ export function GameTable({
             </div>
           </div>
         ) : (
-          <div className="text-center text-xs text-stone-400">
+          <div className="text-center text-xs text-moon-muted">
             Spectator Mode · Public table view only
           </div>
         )}

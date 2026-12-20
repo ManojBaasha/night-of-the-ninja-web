@@ -51,7 +51,7 @@ export function NinjaCardFrame({
       animate={{ opacity: 1, y: selected ? -6 : 0, scale: selected ? 1.03 : 1 }}
       exit={{ opacity: 0, y: -12, scale: 0.94 }}
       transition={{ duration: 0.26, ease: 'easeOut' }}
-      className={`relative aspect-[5/7] shrink-0 select-none overflow-hidden rounded-xl border-2 bg-stone-950 shadow-xl ${
+      className={`relative aspect-[5/7] shrink-0 select-none overflow-hidden rounded-xl border-2 bg-night-deep shadow-[0_10px_22px_-4px_rgba(6,11,20,0.7)] ${
         SIZE_CLASSES[size]
       } ${style.border} ${
         selected ? `ring-2 ${style.ring}` : ''
@@ -74,7 +74,7 @@ export function NinjaCardFrame({
         className="relative flex h-full w-full flex-col justify-between text-left"
       >
         {/* Top phase icon + label + initiative number */}
-        <div className="flex w-full items-start justify-between gap-1 bg-gradient-to-b from-black/75 via-black/35 to-transparent p-1.5 pb-3">
+        <div className="flex w-full items-start justify-between gap-1 bg-gradient-to-b from-night-deep/80 via-night-deep/35 to-transparent p-1.5 pb-3">
           <span
             className={`inline-flex min-w-0 items-center gap-0.5 truncate rounded border px-1 py-0.5 text-[0.54rem] font-semibold uppercase tracking-wide backdrop-blur-[2px] ${style.badge}`}
           >
@@ -82,19 +82,19 @@ export function NinjaCardFrame({
             <span className="truncate">{size === 'sm' ? style.shortLabel : style.label}</span>
           </span>
           {card.initiative !== null && (
-            <span className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-stone-950/90 text-[0.62rem] font-extrabold text-amber-100 ring-1 ring-amber-300/50">
+            <span className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-night-deep/90 text-[0.62rem] font-extrabold text-moon-cream ring-1 ring-gold-seal/65">
               {card.initiative}
             </span>
           )}
         </div>
 
-        {/* Bottom opaque cut-paper ink strip covering bottom ~32% (fully covers corner sparkle) */}
-        <div className="mt-auto min-h-[32%] w-full border-t border-white/15 bg-stone-950/95 px-1.5 pb-1.5 pt-1 pr-5">
-          <div className="font-brush truncate text-[0.76rem] leading-tight text-amber-50">
+        {/* Bottom opaque cut-paper indigo ink strip covering bottom ~32% (fully covers corner sparkle) */}
+        <div className="mt-auto min-h-[32%] w-full border-t border-moon-cream/15 bg-night-indigo/95 px-1.5 pb-1.5 pt-1 pr-5">
+          <div className="font-brush truncate text-[0.76rem] leading-tight text-moon-cream">
             {card.name}
           </div>
           {size !== 'sm' && (
-            <p className="mt-0.5 line-clamp-2 text-[0.56rem] leading-snug text-stone-300">
+            <p className="mt-0.5 line-clamp-2 text-[0.56rem] leading-snug text-moon-muted">
               {card.description}
             </p>
           )}
@@ -110,7 +110,7 @@ export function NinjaCardFrame({
             e.stopPropagation();
             onExplain(card);
           }}
-          className="absolute right-1 bottom-1 z-10 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-stone-900 text-[0.6rem] font-bold text-amber-300 ring-1 ring-amber-400/60 hover:bg-amber-400 hover:text-stone-950"
+          className="absolute right-1 bottom-1 z-10 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-night-slate text-[0.6rem] font-bold text-gold-bright ring-1 ring-gold-seal/70 transition hover:bg-gold-seal hover:text-night-deep"
         >
           ?
         </button>
@@ -145,7 +145,7 @@ export function HouseCardFrame({
       initial={{ rotateY: 90, opacity: 0.7 }}
       animate={{ rotateY: 0, opacity: 1 }}
       transition={{ duration: 0.34, ease: 'easeOut' }}
-      className={`relative aspect-[5/7] shrink-0 overflow-hidden rounded-xl border-2 border-amber-300/45 bg-stone-950 shadow-2xl ${SIZE_CLASSES[size]}`}
+      className={`relative aspect-[5/7] shrink-0 overflow-hidden rounded-xl border-2 border-gold-seal/60 bg-night-deep shadow-[0_14px_26px_-6px_rgba(6,11,20,0.75)] ${SIZE_CLASSES[size]}`}
     >
       <img
         src={`${artBase}-640.webp`}
@@ -158,15 +158,15 @@ export function HouseCardFrame({
         {showBack ? (
           <>
             <div className="flex justify-center p-1.5">
-              <span className="rounded border border-stone-400/40 bg-stone-950/80 px-2 py-0.5 text-[0.58rem] font-bold uppercase tracking-widest text-stone-200">
+              <span className="rounded border border-night-rim bg-night-indigo/88 px-2 py-0.5 text-[0.58rem] font-bold uppercase tracking-widest text-moon-cream">
                 Secret House
               </span>
             </div>
-            <div className="mt-auto min-h-[28%] w-full border-t border-white/15 bg-stone-950/92 px-2 py-2">
-              <div className="font-brush text-sm text-amber-100">
+            <div className="mt-auto min-h-[28%] w-full border-t border-moon-cream/15 bg-night-indigo/95 px-2 py-2">
+              <div className="font-brush text-sm text-moon-cream">
                 {coveredLabel}
               </div>
-              <span className="text-[0.58rem] text-stone-400">
+              <span className="text-[0.58rem] text-moon-dim">
                 {onClick ? 'Tap to reveal' : 'Hidden'}
               </span>
             </div>
@@ -182,11 +182,11 @@ export function HouseCardFrame({
               </span>
             </div>
             {/* Opaque bottom strip covers bottom ~30% (and corner sparkle) */}
-            <div className="mt-auto min-h-[30%] w-full border-t border-white/15 bg-stone-950/95 px-2 py-1.5">
-              <div className="font-brush text-base leading-tight text-white">
+            <div className="mt-auto min-h-[30%] w-full border-t border-moon-cream/15 bg-night-indigo/95 px-2 py-1.5">
+              <div className="font-brush text-base leading-tight text-moon-cream">
                 {formatHouse(card)}
               </div>
-              <span className="text-[0.58rem] text-stone-300">
+              <span className="text-[0.58rem] text-moon-muted">
                 {card.house === 'RONIN'
                   ? 'Survive to score'
                   : card.rank === 1

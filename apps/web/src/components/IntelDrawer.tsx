@@ -68,40 +68,40 @@ export function IntelDrawer({
       aria-modal="true"
       aria-label="Private Intel and Event Log"
       onClick={onClose}
-      className="fixed inset-0 z-40 flex justify-end bg-black/65 backdrop-blur-xs"
+      className="fixed inset-0 z-40 flex justify-end bg-night-deep/75 backdrop-blur-xs"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex h-full w-full max-w-sm flex-col border-l border-stone-800 bg-stone-950 shadow-2xl"
+        className="paper-panel flex h-full w-full max-w-sm flex-col border-l border-night-rim/65"
       >
-        <div className="flex items-center justify-between border-b border-stone-800 px-4 py-3">
-          <h2 className="text-sm font-bold text-amber-200">
+        <div className="relative flex items-center justify-between border-b border-night-rim/50 px-4 py-3">
+          <h2 className="font-brush text-base text-gold-bright">
             Private Intel & Event Log
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-semibold text-stone-200 hover:bg-stone-800"
+            className="btn-tab px-2.5 py-1 text-xs"
           >
             Close
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        <div className="relative min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
           <section>
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-gold-bright">
                 Your Round Intel
               </h3>
               {shapeshifterActed && (
-                <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[0.62rem] font-semibold text-rose-200">
+                <span className="rounded bg-seal-crimson/40 px-1.5 py-0.5 text-[0.62rem] font-semibold text-moon-cream ring-1 ring-seal-crimson/70">
                   Shapeshifter acted!
                 </span>
               )}
             </div>
 
             {knowledge.length === 0 ? (
-              <p className="mt-2 text-xs text-stone-400">
+              <p className="mt-2 text-xs text-moon-dim">
                 No private peeks this round yet.
               </p>
             ) : (
@@ -109,7 +109,7 @@ export function IntelDrawer({
                 {knowledge.map((k) => (
                   <li
                     key={k.id}
-                    className="rounded-lg border border-amber-500/30 bg-amber-950/25 px-2.5 py-2 text-xs text-amber-100"
+                    className="paper-sheet rounded-lg border border-gold-seal/45 px-2.5 py-2 text-xs text-moon-cream"
                   >
                     {formatKnowledge(k, players)}
                   </li>
@@ -119,7 +119,7 @@ export function IntelDrawer({
           </section>
 
           <section>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-stone-400">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-moon-dim">
               Table Log
             </h3>
             <ul className="mt-2 space-y-1.5">
@@ -128,12 +128,12 @@ export function IntelDrawer({
                   key={entry.id}
                   className={`rounded-lg px-2.5 py-1.5 text-xs ${
                     entry.isPrivate
-                      ? 'border border-amber-500/30 bg-amber-950/20 text-amber-100'
-                      : 'bg-stone-900/70 text-stone-300'
+                      ? 'border border-gold-seal/45 bg-night-slate/90 text-moon-cream'
+                      : 'border border-night-rim/35 bg-night-deep/55 text-moon-muted'
                   }`}
                 >
                   {entry.isPrivate && (
-                    <span className="mr-1.5 rounded bg-amber-500/20 px-1 py-0.5 text-[0.6rem] font-bold uppercase text-amber-300">
+                    <span className="mr-1.5 rounded bg-gold-seal/25 px-1 py-0.5 text-[0.6rem] font-bold uppercase text-gold-bright">
                       Private
                     </span>
                   )}

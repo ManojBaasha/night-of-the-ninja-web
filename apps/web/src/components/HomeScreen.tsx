@@ -89,24 +89,24 @@ export function HomeScreen({
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3 }}
-        className="relative z-10 w-full max-w-md space-y-5 rounded-2xl border border-amber-300/30 bg-stone-950/82 p-6 shadow-2xl backdrop-blur-md"
+        className="paper-panel paper-deckled relative z-10 w-full max-w-md space-y-5 overflow-hidden rounded-2xl border p-6 backdrop-blur-md"
       >
-        <div className="text-center">
-          <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.22em] text-amber-300">
+        <div className="relative text-center">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.22em] text-gold-bright">
             <ShurikenTokenIcon className="h-4 w-4" />
             <span>4–11 Players · Social Deduction</span>
           </div>
-          <h1 className="font-brush mt-1.5 text-4xl text-stone-50 drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]">
+          <h1 className="font-brush mt-1.5 text-4xl text-moon-cream drop-shadow-[0_2px_10px_rgba(12,21,36,0.85)]">
             Night of the Ninja
           </h1>
-          <p className="mt-1 text-xs text-stone-300">
+          <p className="mt-1 text-xs text-moon-muted">
             House Lotus vs. House Crane · First to 10 Honor wins
           </p>
         </div>
 
-        <div className="space-y-3">
+        <div className="relative space-y-3">
           <label className="block">
-            <span className="text-xs font-semibold uppercase tracking-wider text-stone-300">
+            <span className="text-xs font-semibold uppercase tracking-wider text-moon-muted">
               Your Name
             </span>
             <input
@@ -115,12 +115,12 @@ export function HomeScreen({
               maxLength={32}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Kenji"
-              className="mt-1 w-full rounded-xl border border-stone-700 bg-stone-900/90 px-3.5 py-2.5 text-sm text-stone-100 placeholder:text-stone-500 focus:border-amber-400 focus:outline-none"
+              className="paper-input mt-1 w-full px-3.5 py-2.5 text-sm"
             />
           </label>
 
           {error && (
-            <div className="rounded-lg border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-200">
+            <div className="rounded-lg border border-seal-crimson/70 bg-seal-crimson/25 px-3 py-2 text-xs text-moon-cream">
               {error}
             </div>
           )}
@@ -129,21 +129,21 @@ export function HomeScreen({
             type="button"
             disabled={creating}
             onClick={handleCreate}
-            className="w-full rounded-xl bg-amber-500 px-4 py-3 text-sm font-bold text-stone-950 shadow-lg transition hover:bg-amber-400 disabled:opacity-50"
+            className="btn-seal w-full px-4 py-3 text-sm"
           >
             {creating ? 'Creating Room…' : 'Create New Room'}
           </button>
         </div>
 
         <div className="relative flex items-center py-0.5">
-          <div className="flex-1 border-t border-stone-800" />
-          <span className="px-3 text-[0.68rem] uppercase tracking-widest text-stone-400">
+          <div className="flex-1 border-t border-night-rim/55" />
+          <span className="px-3 text-[0.68rem] uppercase tracking-widest text-moon-dim">
             or join with code
           </span>
-          <div className="flex-1 border-t border-stone-800" />
+          <div className="flex-1 border-t border-night-rim/55" />
         </div>
 
-        <form onSubmit={handleJoin} className="flex gap-2">
+        <form onSubmit={handleJoin} className="relative flex gap-2">
           <input
             type="text"
             value={roomCode}
@@ -153,21 +153,21 @@ export function HomeScreen({
             }
             placeholder="ABCD"
             aria-label="4-letter room code"
-            className="w-28 rounded-xl border border-stone-700 bg-stone-900/90 px-3 py-2.5 text-center font-mono text-base font-bold uppercase tracking-[0.25em] text-amber-200 placeholder:text-stone-600 focus:border-amber-400 focus:outline-none"
+            className="paper-input w-28 px-3 py-2.5 text-center font-mono text-base font-bold uppercase tracking-[0.25em] text-gold-bright"
           />
           <button
             type="submit"
-            className="flex-1 rounded-xl border border-stone-600 bg-stone-800 px-4 py-2.5 text-sm font-bold text-stone-100 transition hover:bg-stone-700"
+            className="btn-tab flex-1 px-4 py-2.5 text-sm"
           >
             Join Room
           </button>
         </form>
 
-        <div className="space-y-2 text-center">
+        <div className="relative space-y-2 text-center">
           <button
             type="button"
             onClick={() => setShowRejoin((v) => !v)}
-            className="text-xs font-semibold text-stone-400 underline hover:text-amber-300"
+            className="text-xs font-semibold text-moon-muted underline decoration-night-rim underline-offset-4 transition hover:text-gold-bright"
           >
             {showRejoin ? 'Hide rejoin code form' : 'Switching devices? Rejoin with seat code'}
           </button>
@@ -185,11 +185,11 @@ export function HomeScreen({
                 }
                 placeholder="Rejoin: ABC-234"
                 aria-label="Private rejoin code"
-                className="flex-1 rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 font-mono text-xs font-bold uppercase tracking-widest text-amber-200 placeholder:text-stone-600 focus:border-amber-400 focus:outline-none"
+                className="paper-input flex-1 px-3 py-2 font-mono text-xs font-bold uppercase tracking-widest text-gold-bright"
               />
               <button
                 type="submit"
-                className="rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-bold text-stone-950 hover:bg-sky-400"
+                className="btn-seal px-3.5 py-2 text-xs"
               >
                 Take Seat
               </button>
@@ -197,18 +197,18 @@ export function HomeScreen({
           )}
         </div>
 
-        <div className="flex flex-wrap justify-center gap-2 border-t border-stone-800/80 pt-3">
+        <div className="relative flex flex-wrap justify-center gap-2 border-t border-night-rim/45 pt-3.5">
           <button
             type="button"
             onClick={onOpenGuidebook}
-            className="rounded-lg border border-stone-700 bg-stone-900/85 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-stone-800"
+            className="btn-tab btn-tab-gold px-3 py-1.5 text-xs"
           >
             Rulebook
           </button>
           <button
             type="button"
             onClick={onOpenTutorial}
-            className="rounded-lg border border-stone-700 bg-stone-900/85 px-3 py-1.5 text-xs font-semibold text-stone-200 hover:bg-stone-800"
+            className="btn-tab px-3 py-1.5 text-xs"
           >
             Quick Guide
           </button>
@@ -216,7 +216,7 @@ export function HomeScreen({
             type="button"
             onClick={onToggleMute}
             aria-label={muted ? 'Unmute sound' : 'Mute sound'}
-            className="rounded-lg border border-stone-700 bg-stone-900/85 px-3 py-1.5 text-xs font-semibold text-stone-200 hover:bg-stone-800"
+            className="btn-tab px-3 py-1.5 text-xs"
           >
             {muted ? 'Sound: Off' : 'Sound: On'}
           </button>

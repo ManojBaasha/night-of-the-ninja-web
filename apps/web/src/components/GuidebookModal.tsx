@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CARD_GUIDEBOOK, RULES_GUIDEBOOK_PAGES } from '@notn/shared';
 import {
   buildResponsiveSrcSet,
@@ -21,6 +21,7 @@ export function GuidebookModal({
 }: GuidebookModalProps) {
   const [tab, setTab] = useState<'cards' | 'rules'>(initialTab);
   const [activePageId, setActivePageId] = useState(RULES_GUIDEBOOK_PAGES[0]!.id);
+  const rulesScrollRef = useRef<HTMLDivElement | null>(null);
 
   if (!open) return null;
 
@@ -29,20 +30,27 @@ export function GuidebookModal({
     RULES_GUIDEBOOK_PAGES[0]!;
   const headerBase = getBookletHeaderBase(activePage.id);
 
+  const selectChapter = (id: string) => {
+    setActivePageId(id);
+    if (rulesScrollRef.current) {
+      rulesScrollRef.current.scrollTop = 0;
+    }
+  };
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Guidebook"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-night-deep/82 p-3 backdrop-blur-sm"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="paper-surface flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border-2 border-stone-700/80 text-stone-900 shadow-2xl"
+        className="paper-surface paper-deckled flex h-[min(90dvh,46rem)] max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border-2 border-night-rim/80 text-sumi-ink shadow-[0_24px_50px_rgba(6,11,20,0.75)]"
       >
-        {/* Booklet Cover Hero Banner */}
-        <div className="relative flex shrink-0 items-center justify-between gap-3 overflow-hidden bg-stone-950 px-4 py-3 text-stone-100">
+        {/* Booklet Cover Hero Banner (indigo cut-paper night header) */}
+        <div className="relative flex shrink-0 items-center justify-between gap-3 overflow-hidden bg-night-indigo px-4 py-3 text-moon-cream">
           <img
             src="/art/booklet-cover-640.webp"
             srcSet="/art/booklet-cover-640.webp 640w, /art/booklet-cover-960.webp 960w"
@@ -54,13 +62,13 @@ export function GuidebookModal({
             <img
               src="/art/booklet-cover-640.webp"
               alt="Rulebook cover"
-              className="hidden h-14 w-11 shrink-0 rounded border border-amber-300/40 object-cover shadow-md sm:block"
+              className="hidden h-14 w-11 shrink-0 rounded border border-gold-seal/55 object-cover shadow-md sm:block"
             />
             <div className="min-w-0">
-              <h2 className="font-brush text-lg leading-snug text-amber-100 drop-shadow sm:text-xl">
+              <h2 className="font-brush text-lg leading-snug text-moon-cream drop-shadow sm:text-xl">
                 Night of the Ninja · Rulebook
               </h2>
-              <p className="text-[0.7rem] leading-snug text-stone-300 sm:text-xs">
+              <p className="text-[0.7rem] leading-snug text-moon-muted sm:text-xs">
                 All 13 Ninja cards, Night phases, scoring, and edge-case FAQ
               </p>
             </div>
@@ -68,29 +76,27 @@ export function GuidebookModal({
           <button
             type="button"
             onClick={onClose}
-            className="relative shrink-0 rounded-lg border border-stone-600 bg-stone-950/85 px-3 py-1.5 text-xs font-bold text-stone-100 hover:bg-stone-800"
+            className="btn-tab relative shrink-0 px-3 py-1.5 text-xs"
           >
             Close
           </button>
         </div>
 
         {/* Torn Washi Paper Strip Tabs */}
-        <div className="relative flex shrink-0 flex-wrap items-center gap-2 border-b border-stone-400/50 bg-stone-900/95 px-4 py-2">
+        <div className="relative flex shrink-0 flex-wrap items-center gap-2 border-b border-washi-edge/60 bg-night-slate px-4 py-2">
           <img
             src="/art/ui-paper-strip-1280.webp"
             srcSet="/art/ui-paper-strip-640.webp 640w, /art/ui-paper-strip-1280.webp 1280w"
             sizes="100vw"
             alt=""
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 -bottom-2.5 h-5 w-full object-cover opacity-90"
+            className="pointer-events-none absolute inset-x-0 -bottom-2.5 z-10 h-5 w-full object-cover opacity-95"
           />
           <button
             type="button"
             onClick={() => setTab('cards')}
-            className={`relative z-10 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-              tab === 'cards'
-                ? 'bg-amber-500 text-stone-950 shadow'
-                : 'bg-stone-800 text-stone-200 hover:bg-stone-700'
+            className={`relative z-20 px-3 py-1.5 text-xs ${
+              tab === 'cards' ? 'btn-seal' : 'btn-tab'
             }`}
           >
             Ninja Cards ({CARD_GUIDEBOOK.length})
@@ -98,19 +104,17 @@ export function GuidebookModal({
           <button
             type="button"
             onClick={() => setTab('rules')}
-            className={`relative z-10 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-              tab === 'rules'
-                ? 'bg-amber-500 text-stone-950 shadow'
-                : 'bg-stone-800 text-stone-200 hover:bg-stone-700'
+            className={`relative z-20 px-3 py-1.5 text-xs ${
+              tab === 'rules' ? 'btn-seal' : 'btn-tab'
             }`}
           >
             Rules & FAQ ({RULES_GUIDEBOOK_PAGES.length})
           </button>
         </div>
 
-        {/* Parchment Body */}
-        <div className="min-h-0 flex-1 overflow-y-auto bg-[#f5efe2]/88 p-4 pt-5">
-          {tab === 'cards' ? (
+        {/* Warm Washi Parchment Body */}
+        {tab === 'cards' ? (
+          <div className="min-h-0 flex-1 overflow-y-auto p-4 pt-5">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {CARD_GUIDEBOOK.map((entry) => {
                 const style = CATEGORY_STYLES[entry.category];
@@ -118,10 +122,10 @@ export function GuidebookModal({
                 return (
                   <div
                     key={entry.kind}
-                    className="flex items-start gap-3 rounded-xl border border-stone-400/60 bg-white/80 p-3 shadow-sm"
+                    className="washi-card flex items-start gap-3 rounded-xl p-3"
                   >
                     <div
-                      className={`relative aspect-[5/7] w-20 shrink-0 self-start overflow-hidden rounded-lg border-2 bg-stone-950 ${style.border}`}
+                      className={`relative aspect-[5/7] w-20 shrink-0 self-start overflow-hidden rounded-lg border-2 bg-night-deep shadow-md ${style.border}`}
                     >
                       <img
                         src={`${artBase}-320.webp`}
@@ -130,41 +134,41 @@ export function GuidebookModal({
                         alt=""
                         className="h-full w-full object-cover"
                       />
-                      <div className="absolute inset-x-0 bottom-0 h-[30%] bg-stone-950/90" />
+                      <div className="absolute inset-x-0 bottom-0 h-[30%] bg-night-indigo/95" />
                     </div>
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <h3 className="font-brush text-base leading-tight text-stone-950">
+                          <h3 className="font-brush text-base leading-tight text-sumi-ink">
                             {entry.name}
                           </h3>
-                          <p className="text-[0.68rem] font-medium text-stone-600">
+                          <p className="text-[0.68rem] font-medium text-sumi-soft">
                             {entry.whenItActs}
                           </p>
                         </div>
                         <span
                           style={{ borderColor: style.accentHex }}
-                          className="inline-flex shrink-0 items-center gap-1 rounded border bg-stone-900 px-1.5 py-0.5 text-[0.6rem] font-bold uppercase text-stone-100"
+                          className="inline-flex shrink-0 items-center gap-1 rounded border bg-night-indigo px-1.5 py-0.5 text-[0.6rem] font-bold uppercase text-moon-cream"
                         >
                           <CategoryIcon category={entry.category} className="h-2.5 w-2.5" />
                           {style.shortLabel}
                         </span>
                       </div>
 
-                      <p className="mt-1.5 text-xs font-semibold text-stone-900">
+                      <p className="mt-1.5 text-xs font-semibold text-sumi-ink">
                         {entry.summary}
                       </p>
-                      <p className="mt-1 rounded bg-stone-200/80 px-2 py-1 text-[0.68rem] italic text-stone-700">
+                      <p className="mt-1 rounded border border-washi-edge/70 bg-washi-inset/80 px-2 py-1 text-[0.68rem] italic text-sumi-soft">
                         “{entry.printedText}”
                       </p>
 
-                      <p className="mt-1.5 text-[0.66rem] font-medium text-stone-700">
-                        <span className="font-bold text-stone-950">Target: </span>
+                      <p className="mt-1.5 text-[0.66rem] font-medium text-sumi-soft">
+                        <span className="font-bold text-sumi-ink">Target: </span>
                         {entry.targetRule}
                       </p>
 
-                      <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-[0.68rem] text-stone-700">
+                      <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-[0.68rem] text-sumi-soft">
                         {entry.clarifications.map((note, idx) => (
                           <li key={idx}>{note}</li>
                         ))}
@@ -174,28 +178,43 @@ export function GuidebookModal({
                 );
               })}
             </div>
-          ) : (
-            <div className="flex flex-col gap-4 md:flex-row">
-              <nav className="flex shrink-0 flex-wrap gap-1.5 md:w-44 md:flex-col">
-                {RULES_GUIDEBOOK_PAGES.map((page) => (
+          </div>
+        ) : (
+          /* Fixed/Sticky Chapter Nav (top horizontal tab strip on phones, left sidebar on md+) + independent scrolling right pane */
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden pt-2 md:flex-row">
+            <nav
+              data-testid="guidebook-chapter-nav"
+              aria-label="Rulebook chapters"
+              className="no-scrollbar sticky top-0 z-20 flex shrink-0 flex-nowrap gap-1.5 overflow-x-auto border-b border-washi-edge/80 bg-washi-layer/95 px-3 py-2.5 shadow-xs backdrop-blur-xs md:w-52 md:flex-col md:overflow-x-visible md:overflow-y-auto md:border-r md:border-b-0 md:bg-washi-layer/75 md:p-3"
+            >
+              {RULES_GUIDEBOOK_PAGES.map((page) => {
+                const isActive = page.id === activePage.id;
+                return (
                   <button
                     key={page.id}
                     type="button"
-                    onClick={() => setActivePageId(page.id)}
-                    className={`rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition ${
-                      page.id === activePage.id
-                        ? 'bg-stone-900 text-amber-200 shadow'
-                        : 'border border-stone-400/60 bg-white/75 text-stone-800 hover:bg-white'
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => selectChapter(page.id)}
+                    className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-left text-xs font-bold transition md:w-full md:whitespace-normal ${
+                      isActive
+                        ? 'border border-gold-seal/70 bg-night-indigo text-moon-cream shadow-[0_2px_0_var(--color-night-deep)]'
+                        : 'border border-washi-edge bg-washi-base/90 text-sumi-ink hover:border-gold-deep/60 hover:bg-washi-inset/90 active:translate-y-[1px]'
                     }`}
                   >
                     {page.title}
                   </button>
-                ))}
-              </nav>
+                );
+              })}
+            </nav>
 
-              <article className="min-w-0 flex-1 space-y-4">
+            <div
+              ref={rulesScrollRef}
+              data-testid="guidebook-rules-scroll"
+              className="min-h-0 flex-1 overflow-y-auto p-4"
+            >
+              <article className="space-y-3.5">
                 {/* Chapter Header Artwork */}
-                <div className="relative overflow-hidden rounded-xl border border-stone-500/40 bg-stone-950 shadow-md">
+                <div className="relative overflow-hidden rounded-xl border border-washi-edge bg-night-indigo shadow-md">
                   <img
                     src={`${headerBase}-640.webp`}
                     srcSet={`${headerBase}-640.webp 640w, ${headerBase}-1280.webp 1280w`}
@@ -203,12 +222,12 @@ export function GuidebookModal({
                     alt=""
                     className="h-32 w-full object-cover"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-stone-950/90 via-stone-950/35 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-night-deep/92 via-night-indigo/35 to-transparent" />
                   <div className="absolute bottom-2.5 left-3.5 right-3.5">
-                    <h3 className="font-brush text-xl text-amber-100 drop-shadow">
+                    <h3 className="font-brush text-xl text-moon-cream drop-shadow">
                       {activePage.title}
                     </h3>
-                    <p className="text-xs text-stone-200">
+                    <p className="text-xs text-moon-muted">
                       {activePage.summary}
                     </p>
                   </div>
@@ -217,16 +236,16 @@ export function GuidebookModal({
                 {activePage.sections.map((sec, idx) => (
                   <section
                     key={idx}
-                    className="rounded-xl border border-stone-400/50 bg-white/85 p-3.5 shadow-xs"
+                    className="washi-card rounded-xl p-3.5"
                   >
-                    <h4 className="font-brush text-base text-stone-950">
+                    <h4 className="font-brush text-base text-sumi-ink">
                       {sec.heading}
                     </h4>
-                    <p className="mt-1 text-xs leading-relaxed text-stone-800">
+                    <p className="mt-1 text-xs leading-relaxed text-sumi-soft">
                       {sec.body}
                     </p>
                     {sec.bullets && (
-                      <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-stone-800">
+                      <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-sumi-soft">
                         {sec.bullets.map((b, bi) => (
                           <li key={bi}>{b}</li>
                         ))}
@@ -236,8 +255,8 @@ export function GuidebookModal({
                 ))}
               </article>
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );

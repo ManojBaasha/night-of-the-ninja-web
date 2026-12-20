@@ -131,18 +131,18 @@ export function App() {
   // Kicked or replaced-by-another-device notice
   if (room.kickedReason || room.replacedReason) {
     return (
-      <div className="safe-shell flex flex-col items-center justify-center px-4 text-center">
-        <div className="max-w-sm space-y-4 rounded-2xl border border-rose-500/40 bg-stone-950 p-6 shadow-2xl">
-          <h1 className="font-brush text-xl text-rose-200">
+      <div className="safe-shell flex flex-col items-center justify-center bg-night-deep px-4 text-center">
+        <div className="paper-panel paper-deckled max-w-sm space-y-4 overflow-hidden rounded-2xl border border-seal-crimson/70 p-6">
+          <h1 className="font-brush relative text-xl text-moon-cream">
             {room.kickedReason ? 'Removed from Room' : 'Seat Moved to Another Device'}
           </h1>
-          <p className="text-sm text-stone-300">
+          <p className="relative text-sm text-moon-muted">
             {room.kickedReason ?? room.replacedReason}
           </p>
           <button
             type="button"
             onClick={handleLeaveHome}
-            className="rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-bold text-stone-950"
+            className="btn-seal relative px-5 py-2.5 text-sm"
           >
             Back to Home
           </button>
@@ -179,20 +179,20 @@ export function App() {
   // Connecting spinner
   if (!room.view) {
     return (
-      <div className="safe-shell flex flex-col items-center justify-center gap-3 px-4 text-center">
-        <p className="font-brush text-2xl tracking-[0.2em] text-amber-300">
+      <div className="safe-shell flex flex-col items-center justify-center gap-3 bg-night-deep px-4 text-center">
+        <p className="font-brush text-2xl tracking-[0.2em] text-gold-bright">
           {roomCode}
         </p>
-        <p className="text-sm text-stone-300">
+        <p className="text-sm text-moon-muted">
           {room.status === 'connecting'
             ? 'Connecting to room…'
             : 'Reconnecting to room…'}
         </p>
-        {room.error && <p className="text-xs text-rose-300">{room.error}</p>}
+        {room.error && <p className="text-xs text-rose-200">{room.error}</p>}
         <button
           type="button"
           onClick={handleLeaveHome}
-          className="rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs text-stone-300"
+          className="btn-tab px-3 py-1.5 text-xs"
         >
           Cancel
         </button>

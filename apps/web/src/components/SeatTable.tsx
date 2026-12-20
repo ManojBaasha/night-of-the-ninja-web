@@ -40,8 +40,8 @@ function StandeeFigure({
         compact ? 'h-11 w-11' : 'h-11 w-11'
       } ${
         alive
-          ? 'border-amber-200/25 bg-gradient-to-b from-amber-100/30 via-stone-200/15 to-stone-900/45'
-          : 'border-rose-400/40 bg-gradient-to-b from-rose-200/20 via-rose-950/45 to-stone-950/75'
+          ? 'border-gold-seal/35 bg-gradient-to-b from-moon-cream/35 via-night-mist/35 to-night-deep/60'
+          : 'border-seal-crimson/60 bg-gradient-to-b from-seal-crimson/30 via-night-indigo/55 to-night-deep/80'
       }`}
     >
       <motion.img
@@ -86,18 +86,18 @@ function SeatBadge({
   compact?: boolean;
 }) {
   const borderClass = isSelected
-    ? 'border-amber-400 ring-2 ring-amber-400/80 bg-amber-950/65'
+    ? 'border-gold-seal ring-2 ring-gold-seal/80 bg-night-mist/95'
     : isSelectable
-      ? 'border-amber-400/75 bg-stone-900/90 hover:bg-amber-950/45 cursor-pointer'
+      ? 'border-gold-seal/70 bg-night-slate/92 hover:bg-night-mist/95 hover:border-gold-bright cursor-pointer'
       : isTargeted
-        ? 'border-rose-400 ring-2 ring-rose-500/60 bg-rose-950/55'
+        ? 'border-seal-crimson ring-2 ring-seal-crimson/70 bg-night-indigo/95'
         : isActor
-          ? 'border-sky-400 ring-2 ring-sky-400/50 bg-sky-950/55'
+          ? 'border-sky-400/80 ring-2 ring-sky-400/50 bg-night-slate/95'
           : !player.alive
-            ? 'border-stone-700/60 bg-stone-950/80 opacity-70'
+            ? 'border-night-rim/40 bg-night-deep/85 opacity-75'
             : isSelf
-              ? 'border-amber-400/60 bg-stone-900/90'
-              : 'border-stone-700/80 bg-stone-900/85';
+              ? 'border-gold-seal/70 bg-night-slate/92'
+              : 'border-night-rim/65 bg-night-slate/88';
 
   const Tag = isSelectable ? 'button' : 'div';
 
@@ -105,7 +105,7 @@ function SeatBadge({
     <Tag
       type={isSelectable ? 'button' : undefined}
       onClick={isSelectable ? onSelect : undefined}
-      className={`flex items-center gap-2 rounded-xl border text-left shadow-lg backdrop-blur-md transition ${
+      className={`paper-sheet flex items-center gap-2 rounded-xl border text-left backdrop-blur-md transition ${
         compact ? 'w-[clamp(9rem,15vw,12rem)] p-1.5' : 'w-full p-2'
       } ${borderClass}`}
     >
@@ -117,31 +117,31 @@ function SeatBadge({
             <span
               title={player.connected ? 'Connected' : 'Disconnected'}
               className={`h-2 w-2 shrink-0 rounded-full ${
-                player.connected ? 'bg-emerald-400' : 'bg-stone-500'
+                player.connected ? 'bg-emerald-400' : 'bg-moon-dim/60'
               }`}
             />
-            <span className="truncate text-xs font-bold text-stone-100">
+            <span className="truncate text-xs font-bold text-moon-cream">
               {player.name}
             </span>
           </div>
-          <span className="shrink-0 text-[0.6rem] text-stone-400">
+          <span className="shrink-0 text-[0.6rem] text-moon-dim">
             #{player.seat + 1}
           </span>
         </div>
 
         <div className="mt-1 flex flex-wrap items-center gap-1 text-[0.62rem]">
           {!player.alive && (
-            <span className="rounded bg-rose-950/80 px-1.5 py-0.5 font-semibold text-rose-200 ring-1 ring-rose-500/40">
+            <span className="rounded bg-seal-crimson/40 px-1.5 py-0.5 font-semibold text-moon-cream ring-1 ring-seal-crimson/70">
               Fallen
             </span>
           )}
           {isSelf && (
-            <span className="rounded bg-amber-500/25 px-1 py-0.5 font-semibold text-amber-100">
+            <span className="rounded border border-gold-seal/50 bg-gold-seal/20 px-1 py-0.5 font-semibold text-gold-bright">
               You
             </span>
           )}
           {isHost && (
-            <span className="rounded bg-stone-700/80 px-1 py-0.5 text-stone-200">
+            <span className="rounded border border-night-rim/70 bg-night-mist/70 px-1 py-0.5 text-moon-cream">
               Host
             </span>
           )}
@@ -153,7 +153,7 @@ function SeatBadge({
             animate={{ scale: 1 }}
             transition={{ duration: 0.25 }}
             title="Honor tokens"
-            className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 font-bold text-amber-200"
+            className="inline-flex items-center gap-0.5 rounded border border-gold-seal/40 bg-night-deep/65 px-1.5 py-0.5 font-bold text-gold-bright"
           >
             <ShurikenTokenIcon className="h-3 w-3" />
             {player.tokenCount}
@@ -263,10 +263,10 @@ export function SeatTable({
         data-testid="desktop-seat-ring"
         className="pointer-events-none hidden md:absolute md:inset-0 md:block"
       >
-        {/* Subtle decorative table ring */}
+        {/* Subtle decorative cut-paper table ring */}
         <div
           aria-hidden="true"
-          className="absolute left-1/2 top-1/2 h-[74%] w-[78%] -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-300/20 bg-stone-950/30 shadow-inner"
+          className="absolute left-1/2 top-1/2 h-[74%] w-[78%] -translate-x-1/2 -translate-y-1/2 rounded-full border border-gold-seal/25 bg-night-deep/25 shadow-inner"
         />
 
         {/* Percentage-positioned seats for 4-11 players */}
