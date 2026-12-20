@@ -28,23 +28,23 @@ Fill exit codes and counts as the closeout run finishes. Do not mark unrun cases
 | Command | Outcome |
 |---|---|
 | `pnpm exec supabase migration up --local` | Applied through `20261220000100_final_recap.sql` |
-| `pnpm lint` | pending / recorded in closeout |
-| `pnpm typecheck` | pending / recorded in closeout |
-| `pnpm test` | pending / recorded in closeout |
-| `pnpm test:integration` | Includes F12 dual 11-seat isolation |
-| `pnpm build` | Required before `pnpm test:play` with local `NEXT_PUBLIC_*` |
-| `pnpm test:sim` | 8,000-match campaign (Gate 4 baseline; re-run at Gate 6) |
-| `pnpm test:e2e` | Gates 1–3 browser suite |
-| `pnpm test:play` | B1–B6 matrix |
-| `pnpm test:play --grep "B1\|B2"` | Rematch pair |
-| `DISPLAY=:1 pnpm test:play:headed --grep B1` | Headed four-phone (pending if no display) |
+| `pnpm lint` | Exit 0 |
+| `pnpm typecheck` | Exit 0 |
+| `pnpm test` | Exit 0. 176 passed |
+| `pnpm test:integration` | Includes F12 dual 11-seat isolation (closeout re-run pending) |
+| `pnpm build` | Exit 0 (local `NEXT_PUBLIC_*` for play) |
+| `pnpm test:sim` | 8,000-match campaign (Gate 4 baseline; Gate 6 re-run pending) |
+| `pnpm test:e2e` | Gates 1–3 browser suite (closeout re-run pending) |
+| `pnpm test:play --grep "B1\|B2"` | Exit 0. 2 passed in 5.8 m |
+| `pnpm test:play` full B1–B6 | pending B3–B6 |
+| `DISPLAY=:1 pnpm test:play:headed --grep B1` | pending if display available |
 
 ## Browser matrix
 
 | Case | Browser/version | Seats | Rounds | Duration | End screen reached by | Winners agree | Result rows | Recovery | Outcome |
 |---|---|---:|---:|---|---|---|---:|---|---|
-| B1 | chrome channel (pending row) | 4 | — | — | — | — | — | mixed invites | unrun/closeout |
-| B2 | same as B1 | 4 | — | — | — | — | — | rematch + stale reject | unrun/closeout |
+| B1 | chrome 157.0.8103.50 channel | 4 | 4 | 157 s | 4/4 phones | Yes, 1 winner | 4 | mixed invites | **pass** (`89bda28` / evidence `b1-c4a6b07b`) |
+| B2 | chrome 157.0.8103.50 channel | 4 | 5 | 168 s | 4/4 phones | Yes, 1 winner | 4 | rematch, stale 409×16, history+leaderboard | **pass** (evidence `b2-c4a6b07b`) |
 | B3 | — | 5 | — | — | — | — | — | reload + host succession | unrun |
 | B4 | — | 7 | — | — | — | — | — | mid-choice offline | unrun |
 | B5 | — | 8 | — | — | — | — | — | dual-tab race | unrun |
