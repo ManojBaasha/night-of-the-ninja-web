@@ -11,6 +11,7 @@ import {
   formatHouseCard,
   getPlayer,
   isNightPhase,
+  playerStepDeadline,
 } from './helpers.js';
 import {
   handleDeclarePhaseCards,
@@ -59,7 +60,7 @@ function startNewRound(state: GameState, nowMs: number): void {
   const setAside = shuffledNinjas.items.slice(playerCount * 3);
 
   state.phase = 'HOUSE_VIEW';
-  state.deadline = nowMs + state.settings.houseViewMs;
+  state.deadline = playerStepDeadline(state, nowMs, state.settings.houseViewMs);
   bumpStepId(state);
   state.round = {
     number: nextRoundNum,
@@ -91,7 +92,7 @@ function startNewRound(state: GameState, nowMs: number): void {
 function enterDraftPick1(state: GameState, nowMs: number): void {
   state.phase = 'DRAFT_PICK_1';
   state.round!.draftPicks = {};
-  state.deadline = nowMs + state.settings.draftPickMs;
+  state.deadline = playerStepDeadline(state, nowMs, state.settings.draftPickMs);
   bumpStepId(state);
   appendLog(state, nowMs, 'Ninja Draft (Pick 1 of 3) started.');
 }
@@ -118,7 +119,7 @@ function completeDraftPick1(state: GameState, nowMs: number): void {
   round.draftPacks = nextPacks;
   round.draftPicks = {};
   state.phase = 'DRAFT_PICK_2';
-  state.deadline = nowMs + state.settings.draftPickMs;
+  state.deadline = playerStepDeadline(state, nowMs, state.settings.draftPickMs);
   bumpStepId(state);
   appendLog(state, nowMs, 'Cards passed left. Ninja Draft (Pick 2 of 2) started.');
 }

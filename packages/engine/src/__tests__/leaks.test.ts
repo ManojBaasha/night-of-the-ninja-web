@@ -57,6 +57,44 @@ function assertNoLeaksForViewer(state: GameState, viewerId: string | null): void
     }
   }
 
+  // 2b. waitingOnPlayerIds ONLY allowed in HOUSE_VIEW and DRAFT; NEVER during Night!
+  if (state.phase.startsWith('NIGHT_')) {
+    if (
+      view.submissionProgress &&
+      'waitingOnPlayerIds' in view.submissionProgress
+    ) {
+      throw new Error(
+        `waitingOnPlayerIds leaked during Night phase=${state.phase} step=${String(round?.nightStep)}`,
+      );
+    }
+    if (serialized.includes('"waitingOnPlayerIds"')) {
+      throw new Error(
+        `waitingOnPlayerIds serialized during Night phase=${state.phase} to viewer=${String(viewerId)}`,
+      );
+    }
+  } else if (state.phase === 'HOUSE_VIEW' && round) {
+    const expectedWaiting = state.players
+      .filter((p) => !round.houseViewReadyIds.includes(p.id))
+      .map((p) => p.id);
+    assertDeepEq(
+      view.submissionProgress?.waitingOnPlayerIds,
+      expectedWaiting,
+      `HOUSE_VIEW waitingOnPlayerIds mismatch for viewer=${String(viewerId)}`,
+    );
+  } else if (
+    (state.phase === 'DRAFT_PICK_1' || state.phase === 'DRAFT_PICK_2') &&
+    round
+  ) {
+    const expectedWaiting = state.players
+      .filter((p) => round.draftPicks[p.id] === undefined)
+      .map((p) => p.id);
+    assertDeepEq(
+      view.submissionProgress?.waitingOnPlayerIds,
+      expectedWaiting,
+      `${state.phase} waitingOnPlayerIds mismatch for viewer=${String(viewerId)}`,
+    );
+  }
+
   // 3. Self view invariants (including Shapeshifter inspection lock -> Covered)
   if (viewerId === null) {
     assertEq(view.self, null, 'Spectator should have self === null');
@@ -223,5 +261,62 @@ describe('Hidden-Information Zero-Leak Audit', () => {
     }
 
     expect(totalStatesChecked).toBeGreaterThan(5_000);
+  });
+
+  it('exposes waitingOnPlayerIds during House view and draft, and NEVER during Night play/pass or reactions', () => {
+    let state = createStartedGame(4, 777);
+
+    // HOUSE_VIEW: initially waiting on all 4 players
+    expect(projectStateForPlayer(state, 'p1').submissionProgress).toEqual({
+      submitted: 0,
+      total: 4,
+      waitingOnPlayerIds: state.players.map((p) => p.id),
+    });
+
+    // After first player readies, they disappear from waitingOnPlayerIds
+    const firstId = state.players[0]!.id;
+    state = applyActionOrThrow(state, { type: 'READY_HOUSE_VIEW', playerId: firstId });
+    expect(projectStateForPlayer(state, firstId).submissionProgress).toEqual({
+      submitted: 1,
+      total: 4,
+      waitingOnPlayerIds: state.players.slice(1).map((p) => p.id),
+    });
+
+    // Advance to DRAFT_PICK_1
+    for (const p of state.players.slice(1)) {
+      state = applyActionOrThrow(state, { type: 'READY_HOUSE_VIEW', playerId: p.id });
+    }
+    expect(state.phase).toBe('DRAFT_PICK_1');
+    const p0Pack = projectStateForPlayer(state, firstId).self!.draftPack!;
+    state = applyActionOrThrow(state, {
+      type: 'DRAFT_PICK',
+      playerId: firstId,
+      cardId: p0Pack[0]!.id,
+    });
+    expect(projectStateForPlayer(state, firstId).submissionProgress).toEqual({
+      submitted: 1,
+      total: 4,
+      waitingOnPlayerIds: state.players.slice(1).map((p) => p.id),
+    });
+
+    // Fast-forward to NIGHT_SPY DECLARE
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // -> DRAFT_PICK_2
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // -> NIGHT_SPY ANNOUNCE
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // -> NIGHT_SPY DECLARE
+    expect(state.phase).toBe('NIGHT_SPY');
+    expect(state.round!.nightStep).toBe('DECLARE');
+
+    // One player locks in at Night — submissionProgress MUST be count-only (NO waitingOnPlayerIds!)
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: firstId,
+      cardIds: [],
+    });
+    for (const viewerId of [...state.players.map((p) => p.id), null]) {
+      const view = projectStateForPlayer(state, viewerId);
+      expect(view.submissionProgress).toEqual({ submitted: 1, total: 4 });
+      expect('waitingOnPlayerIds' in view.submissionProgress!).toBe(false);
+      expect(JSON.stringify(view)).not.toContain('waitingOnPlayerIds');
+    }
   });
 });

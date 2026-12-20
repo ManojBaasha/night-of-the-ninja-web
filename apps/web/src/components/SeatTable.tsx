@@ -23,22 +23,57 @@ interface SeatTableProps {
   centerContent: ReactNode;
 }
 
+type DesktopSeatTier = 'spacious' | 'balanced' | 'crowded';
+
+function getDesktopSeatTier(playerCount: number): DesktopSeatTier {
+  if (playerCount <= 5) return 'spacious';
+  if (playerCount <= 8) return 'balanced';
+  return 'crowded';
+}
+
+const DESKTOP_TIER_STYLES: Record<
+  DesktopSeatTier,
+  {
+    card: string;
+    standee: string;
+    name: string;
+    centerBox: string;
+  }
+> = {
+  spacious: {
+    card: 'w-[12rem] lg:w-[15rem] xl:w-[17rem] p-2 lg:p-2.5 gap-2.5',
+    standee: 'h-16 w-16 lg:h-20 lg:w-20 xl:h-24 xl:w-24',
+    name: 'text-xs lg:text-sm xl:text-base',
+    centerBox: 'md:max-h-[65%] md:w-[min(26rem,44%)] lg:w-[min(32rem,48%)]',
+  },
+  balanced: {
+    card: 'w-[10rem] lg:w-[13.25rem] xl:w-[15rem] p-1.5 lg:p-2 gap-2',
+    standee: 'h-13 w-13 lg:h-16 lg:w-16 xl:h-20 xl:w-20',
+    name: 'text-xs lg:text-sm',
+    centerBox: 'md:max-h-[64%] md:w-[min(22rem,41%)] lg:w-[min(32rem,48%)]',
+  },
+  crowded: {
+    card: 'w-[8.75rem] lg:w-[10.5rem] xl:w-[12.75rem] p-1.5 gap-1.5',
+    standee: 'h-11 w-11 lg:h-13 lg:w-13 xl:h-16 xl:w-16',
+    name: 'text-[0.68rem] lg:text-xs',
+    centerBox: 'md:max-h-[61%] md:w-[min(23rem,41%)] lg:w-[min(25rem,38%)] xl:w-[min(31rem,42%)]',
+  },
+};
+
 function StandeeFigure({
   seat,
   alive,
-  compact = false,
+  sizeClass,
 }: {
   seat: number;
   alive: boolean;
-  compact?: boolean;
+  sizeClass: string;
 }) {
   const artBase = getStandeeArtBase(seat);
 
   return (
     <div
-      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg border p-0.5 transition-colors ${
-        compact ? 'h-11 w-11' : 'h-11 w-11'
-      } ${
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg border p-0.5 transition-colors ${sizeClass} ${
         alive
           ? 'border-gold-seal/35 bg-gradient-to-b from-moon-cream/35 via-night-mist/35 to-night-deep/60'
           : 'border-seal-crimson/60 bg-gradient-to-b from-seal-crimson/30 via-night-indigo/55 to-night-deep/80'
@@ -47,7 +82,7 @@ function StandeeFigure({
       <motion.img
         src={`${artBase}-320.webp`}
         srcSet={buildResponsiveSrcSet(artBase)}
-        sizes="64px"
+        sizes="(max-width: 768px) 48px, 96px"
         alt=""
         data-testid={alive ? 'standee-alive' : 'standee-dead'}
         initial={false}
@@ -73,7 +108,7 @@ function SeatBadge({
   isSelectable,
   isSelected,
   onSelect,
-  compact = false,
+  desktopTier,
 }: {
   player: PublicPlayerView;
   isSelf: boolean;
@@ -83,7 +118,7 @@ function SeatBadge({
   isSelectable: boolean;
   isSelected: boolean;
   onSelect?: () => void;
-  compact?: boolean;
+  desktopTier?: DesktopSeatTier;
 }) {
   const borderClass = isSelected
     ? 'border-gold-seal ring-2 ring-gold-seal/80 bg-night-mist/95'
@@ -100,16 +135,22 @@ function SeatBadge({
               : 'border-night-rim/65 bg-night-slate/88';
 
   const Tag = isSelectable ? 'button' : 'div';
+  const tierStyles = desktopTier ? DESKTOP_TIER_STYLES[desktopTier] : null;
 
   return (
     <Tag
       type={isSelectable ? 'button' : undefined}
       onClick={isSelectable ? onSelect : undefined}
-      className={`paper-sheet flex items-center gap-2 rounded-xl border text-left backdrop-blur-md transition ${
-        compact ? 'w-[clamp(9rem,15vw,12rem)] p-1.5' : 'w-full p-2'
+      data-testid={desktopTier ? `desktop-seat-${player.seat}` : `mobile-seat-${player.seat}`}
+      className={`paper-sheet flex items-center rounded-xl border text-left backdrop-blur-md transition ${
+        tierStyles ? tierStyles.card : 'w-full gap-2 p-2'
       } ${borderClass}`}
     >
-      <StandeeFigure seat={player.seat} alive={player.alive} compact={compact} />
+      <StandeeFigure
+        seat={player.seat}
+        alive={player.alive}
+        sizeClass={tierStyles ? tierStyles.standee : 'h-11 w-11'}
+      />
 
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between gap-1">
@@ -120,7 +161,11 @@ function SeatBadge({
                 player.connected ? 'bg-emerald-400' : 'bg-moon-dim/60'
               }`}
             />
-            <span className="truncate text-xs font-bold text-moon-cream">
+            <span
+              className={`truncate font-bold text-moon-cream ${
+                tierStyles ? tierStyles.name : 'text-xs'
+              }`}
+            >
               {player.name}
             </span>
           </div>
@@ -198,6 +243,8 @@ function SeatBadge({
 /**
  * Computes percentage (left%, top%) around an elliptical ring for 4..11 seats,
  * placing the viewer's own seat at the bottom center (90deg) when seated.
+ * Radii scale gently with player count so 4–5p seats are generously sized and
+ * 9–11p seats still fit cleanly around the centre panel without overlap.
  */
 function computeSeatRingPositions(
   players: PublicPlayerView[],
@@ -209,11 +256,12 @@ function computeSeatRingPositions(
   const selfIdx = selfId ? players.findIndex((p) => p.id === selfId) : -1;
   const offset = selfIdx >= 0 ? selfIdx : 0;
 
+  const rx = n <= 5 ? 36.5 : n <= 8 ? 39.5 : 40.5;
+  const ry = n <= 5 ? 41 : n <= 8 ? 41 : 43;
+
   return players.map((player, i) => {
     const rel = (i - offset + n) % n;
     const angle = Math.PI / 2 + (rel / n) * Math.PI * 2;
-    const rx = n >= 9 ? 43 : 41;
-    const ry = n >= 9 ? 42 : 40;
     const leftPct = 50 + rx * Math.cos(angle);
     const topPct = 50 + ry * Math.sin(angle);
     return { player, leftPct, topPct };
@@ -235,10 +283,11 @@ export function SeatTable({
   const selectableSet = new Set(selectableTargetIds);
   const selectedSet = new Set(selectedTargetIds);
   const ringSeats = computeSeatRingPositions(players, selfId);
+  const desktopTier = getDesktopSeatTier(players.length);
 
   return (
     <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-2 md:block md:overflow-hidden md:p-0">
-      {/* Phone layout (< md): responsive seat grid */}
+      {/* Phone layout (< md): responsive seat grid (unchanged compact mobile ergonomics) */}
       <div
         data-testid="phone-seat-grid"
         className="mb-3 grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-3 md:hidden"
@@ -258,7 +307,7 @@ export function SeatTable({
         ))}
       </div>
 
-      {/* Tablet / Laptop / Desktop layout (md+): percentage-positioned elliptical seat ring */}
+      {/* Tablet / Laptop / Desktop layout (md+): dynamically scaled elliptical seat ring */}
       <div
         data-testid="desktop-seat-ring"
         className="pointer-events-none hidden md:absolute md:inset-0 md:block"
@@ -288,14 +337,17 @@ export function SeatTable({
               isSelectable={selectableSet.has(player.id)}
               isSelected={selectedSet.has(player.id)}
               onSelect={() => onSelectSeat?.(player.id)}
-              compact
+              desktopTier={desktopTier}
             />
           </div>
         ))}
       </div>
 
       {/* Single mounted Center Action Panel: stacked below grid on phones, centered inside ring on md+ */}
-      <div className="mx-auto w-full max-w-xl pb-2 md:absolute md:left-1/2 md:top-1/2 md:z-20 md:max-h-[70%] md:w-[min(32rem,51%)] md:max-w-none md:-translate-x-1/2 md:-translate-y-1/2 md:overflow-y-auto md:px-1 md:pb-0">
+      <div
+        data-testid="table-center-panel"
+        className={`mx-auto w-full max-w-xl pb-2 md:absolute md:left-1/2 md:top-1/2 md:z-20 md:max-w-none md:-translate-x-1/2 md:-translate-y-1/2 md:overflow-y-auto md:px-1 md:pb-0 ${DESKTOP_TIER_STYLES[desktopTier].centerBox}`}
+      >
         {centerContent}
       </div>
     </div>

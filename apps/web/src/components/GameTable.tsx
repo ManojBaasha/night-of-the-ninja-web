@@ -237,25 +237,34 @@ export function GameTable({
             </span>
           )}
 
-          {(secondsLeft !== null || view.paused) && view.phase !== 'GAME_OVER' && (
+          {(secondsLeft !== null || view.paused) && view.phase !== 'GAME_OVER' ? (
             <CountdownRing
               secondsLeft={secondsLeft ?? 0}
               totalSeconds={totalSeconds}
               paused={view.paused}
             />
+          ) : (
+            !view.settings.timersEnabled &&
+            view.phase !== 'GAME_OVER' && (
+              <span className="rounded-full border border-night-rim/60 bg-night-deep/75 px-2 py-0.5 text-[0.68rem] font-semibold text-moon-dim">
+                Timers Off
+              </span>
+            )
           )}
 
-          {isHost && view.phase !== 'GAME_OVER' && (
-            <button
-              type="button"
-              onClick={() =>
-                onAction({ type: 'TOGGLE_PAUSE', playerId: playerId! })
-              }
-              className="btn-tab px-2.5 py-1 text-[0.7rem]"
-            >
-              {view.paused ? 'Resume' : 'Pause'}
-            </button>
-          )}
+          {isHost &&
+            view.phase !== 'GAME_OVER' &&
+            (view.deadline !== null || view.paused) && (
+              <button
+                type="button"
+                onClick={() =>
+                  onAction({ type: 'TOGGLE_PAUSE', playerId: playerId! })
+                }
+                className="btn-tab px-2.5 py-1 text-[0.7rem]"
+              >
+                {view.paused ? 'Resume' : 'Pause'}
+              </button>
+            )}
 
           <button
             type="button"

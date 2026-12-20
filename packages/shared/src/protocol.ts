@@ -1,8 +1,9 @@
 import { z } from 'zod';
 
 export const RoomSettingsPatchSchema = z.object({
+  timersEnabled: z.boolean().optional(),
   houseViewMs: z.number().int().min(1_000).max(120_000).optional(),
-  draftPickMs: z.number().int().min(2_000).max(120_000).optional(),
+  draftPickMs: z.number().int().min(2_000).max(180_000).optional(),
   phaseBeatMs: z.number().int().min(500).max(15_000).optional(),
   declareMs: z.number().int().min(3_000).max(120_000).optional(),
   resolveActionMs: z.number().int().min(5_000).max(180_000).optional(),

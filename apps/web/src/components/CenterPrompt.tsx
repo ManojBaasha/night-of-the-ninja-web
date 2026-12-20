@@ -295,6 +295,19 @@ export function CenterPrompt({
               Spectating · Players are viewing their secret House cards.
             </p>
           )}
+
+          {view.submissionProgress?.waitingOnPlayerIds &&
+            view.submissionProgress.waitingOnPlayerIds.length > 0 && (
+              <p
+                data-testid="waiting-on-names"
+                className="relative rounded-lg border border-night-rim/45 bg-night-deep/60 px-2.5 py-1 text-[0.68rem] text-moon-muted"
+              >
+                <span className="font-semibold text-gold-bright">Waiting on: </span>
+                {view.submissionProgress.waitingOnPlayerIds
+                  .map((id) => nameOf(view.players, id))
+                  .join(', ')}
+              </p>
+            )}
         </div>
       );
     }
@@ -355,6 +368,19 @@ export function CenterPrompt({
               First keep pinned in your hand tray below ({self.hand[0]!.name}).
             </p>
           )}
+
+          {view.submissionProgress?.waitingOnPlayerIds &&
+            view.submissionProgress.waitingOnPlayerIds.length > 0 && (
+              <p
+                data-testid="waiting-on-names"
+                className="relative rounded-lg border border-night-rim/45 bg-night-deep/60 px-2.5 py-1 text-[0.68rem] text-moon-muted"
+              >
+                <span className="font-semibold text-gold-bright">Waiting on: </span>
+                {view.submissionProgress.waitingOnPlayerIds
+                  .map((id) => nameOf(view.players, id))
+                  .join(', ')}
+              </p>
+            )}
         </div>
       );
     }
@@ -398,7 +424,7 @@ export function CenterPrompt({
 
       return (
         <div
-          className={`paper-panel paper-deckled space-y-3 overflow-hidden rounded-2xl border-2 p-4 text-center backdrop-blur-md ${
+          className={`paper-panel paper-deckled space-y-2.5 overflow-hidden rounded-2xl border-2 p-3.5 text-center backdrop-blur-md ${
             style ? style.border : 'border-night-rim'
           } ${turnFrameClass}`}
         >

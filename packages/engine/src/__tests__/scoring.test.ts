@@ -89,6 +89,8 @@ describe('House Reveal, Tiebreaks, Ronin, and End-of-Round Win Check', () => {
         { id: 'p4', house: C2, hand: [], alive: true },
       ],
     });
+    // Force round number 4 so we also verify GAME_OVER preserves the final round number (not R0!)
+    state.round!.number = 4;
     // Force top two tokens to be 2 and 2 so p1 gets 10 and p2 gets 12
     state.tokenBag = [
       { id: 'forced-1', value: 2 },
@@ -102,6 +104,8 @@ describe('House Reveal, Tiebreaks, Ronin, and End-of-Round Win Check', () => {
     state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // -> GAME_OVER
     expect(state.phase).toBe('GAME_OVER');
     expect(state.winnerIds).toEqual(['p2']);
+    expect(projectStateForPlayer(state, 'p1').roundNumber).toBe(4);
+    expect(projectStateForPlayer(state, null).roundNumber).toBe(4);
 
     // Exact tie shares victory (both reach 11)
     let tieState = createScriptedNightState({

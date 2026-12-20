@@ -248,18 +248,25 @@ export function projectStateForPlayer(
     };
   });
 
-  // Aggregate locked-in count only (never reveal WHICH individual player has/hasn't locked in)
+  // Waiting-on player IDs are ONLY shown in HOUSE_VIEW and DRAFT (everyone must act there).
+  // Night DECLARE stays count-only (never reveals who has/hasn't locked in).
   let submissionProgress: SubmissionProgress | null = null;
   if (round) {
     if (state.phase === 'HOUSE_VIEW') {
       submissionProgress = {
         submitted: round.houseViewReadyIds.length,
         total: state.players.length,
+        waitingOnPlayerIds: state.players
+          .filter((p) => !round.houseViewReadyIds.includes(p.id))
+          .map((p) => p.id),
       };
     } else if (state.phase === 'DRAFT_PICK_1' || state.phase === 'DRAFT_PICK_2') {
       submissionProgress = {
         submitted: Object.keys(round.draftPicks).length,
         total: state.players.length,
+        waitingOnPlayerIds: state.players
+          .filter((p) => round.draftPicks[p.id] === undefined)
+          .map((p) => p.id),
       };
     } else if (isNightPhase(state.phase) && round.nightStep === 'DECLARE') {
       submissionProgress = {
@@ -327,7 +334,7 @@ export function projectStateForPlayer(
     settings: { ...state.settings },
     phase: state.phase,
     nightStep: round?.nightStep ?? null,
-    roundNumber: round?.number ?? 0,
+    roundNumber: round?.number ?? state.lastRoundSummary?.roundNumber ?? 0,
     deadline: state.deadline,
     paused: state.paused,
     submissionProgress,

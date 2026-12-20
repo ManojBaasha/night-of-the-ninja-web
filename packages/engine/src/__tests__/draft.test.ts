@@ -124,12 +124,14 @@ describe('Round Setup and Simultaneous Ninja Draft', () => {
     expect(sawShuffled).toBe(true);
   });
 
-  it('exposes only aggregate submissionProgress during Draft (never individual hasSubmitted)', () => {
+  it('exposes submissionProgress with waitingOnPlayerIds during Draft (and never hasSubmitted on PublicPlayerView)', () => {
     let state = createStartedGame(4, 33);
     state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // -> DRAFT_PICK_1
+    const allSeatIds = state.players.map((p) => p.id);
     expect(projectStateForPlayer(state, 'p1').submissionProgress).toEqual({
       submitted: 0,
       total: 4,
+      waitingOnPlayerIds: allSeatIds,
     });
 
     const p1Pack = state.round!.draftPacks['p1']!;
@@ -140,8 +142,11 @@ describe('Round Setup and Simultaneous Ninja Draft', () => {
     });
 
     const p2View = projectStateForPlayer(state, 'p2');
-    expect(p2View.submissionProgress).toEqual({ submitted: 1, total: 4 });
-    // PublicPlayerView must not leak which player locked in
+    expect(p2View.submissionProgress).toEqual({
+      submitted: 1,
+      total: 4,
+      waitingOnPlayerIds: allSeatIds.filter((id) => id !== 'p1'),
+    });
     expect('hasSubmitted' in p2View.players[0]!).toBe(false);
   });
 

@@ -73,6 +73,8 @@ export type NightStep =
   | 'PHASE_END';
 
 export interface RoomSettings {
+  /** When false, player decision steps (House view, draft, play/pass, targeting, reactions) have no countdown; short automatic beats still advance. */
+  timersEnabled: boolean;
   houseViewMs: number;
   draftPickMs: number;
   phaseBeatMs: number;
@@ -84,15 +86,49 @@ export interface RoomSettings {
   winningHonorScore: number;
 }
 
+export type RoomSettingsPresetKey = 'RELAXED' | 'NORMAL' | 'FAST';
+
+export const ROOM_SETTINGS_PRESETS: Record<
+  RoomSettingsPresetKey,
+  Omit<RoomSettings, 'winningHonorScore'>
+> = {
+  RELAXED: {
+    timersEnabled: true,
+    houseViewMs: 20_000,
+    draftPickMs: 45_000,
+    phaseBeatMs: 2_500,
+    declareMs: 25_000,
+    resolveActionMs: 45_000,
+    reactionMs: 12_000,
+    revealBeatMs: 10_000,
+    scoringBeatMs: 7_000,
+  },
+  NORMAL: {
+    timersEnabled: true,
+    houseViewMs: 10_000,
+    draftPickMs: 25_000,
+    phaseBeatMs: 2_000,
+    declareMs: 15_000,
+    resolveActionMs: 30_000,
+    reactionMs: 8_000,
+    revealBeatMs: 6_000,
+    scoringBeatMs: 5_000,
+  },
+  FAST: {
+    timersEnabled: true,
+    houseViewMs: 6_000,
+    draftPickMs: 15_000,
+    phaseBeatMs: 1_500,
+    declareMs: 10_000,
+    resolveActionMs: 15_000,
+    reactionMs: 6_000,
+    revealBeatMs: 4_000,
+    scoringBeatMs: 4_000,
+  },
+};
+
 export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
-  houseViewMs: 10_000,
-  draftPickMs: 25_000,
-  phaseBeatMs: 2_000,
-  declareMs: 15_000,
-  resolveActionMs: 30_000,
-  reactionMs: 8_000,
-  revealBeatMs: 6_000,
-  scoringBeatMs: 5_000,
+  ...ROOM_SETTINGS_PRESETS.NORMAL,
   winningHonorScore: 10,
 };
 

@@ -15,6 +15,7 @@ import {
   isNightPhase,
   nextNightPhase,
   playerHonorTotal,
+  playerStepDeadline,
 } from './helpers.js';
 import { nextInt, shuffle } from './rng.js';
 import { enterHouseReveal } from './scoring.js';
@@ -42,7 +43,7 @@ export function enterDeclareStep(state: GameState, nowMs: number): void {
   const round = state.round!;
   round.nightStep = 'DECLARE';
   round.declaredCards = {};
-  state.deadline = nowMs + state.settings.declareMs;
+  state.deadline = playerStepDeadline(state, nowMs, state.settings.declareMs);
   bumpStepId(state);
 
   // If zero living players remain, skip straight to PHASE_END beat (never instant skip)
@@ -222,7 +223,7 @@ export function advanceResolutionQueue(state: GameState, nowMs: number): void {
           card,
           cardKind: card.kind,
         };
-        state.deadline = nowMs + state.settings.resolveActionMs;
+        state.deadline = playerStepDeadline(state, nowMs, state.settings.resolveActionMs);
         bumpStepId(state);
         return;
       }
@@ -237,7 +238,7 @@ export function advanceResolutionQueue(state: GameState, nowMs: number): void {
           actorId: actor.id,
           card,
         };
-        state.deadline = nowMs + state.settings.resolveActionMs;
+        state.deadline = playerStepDeadline(state, nowMs, state.settings.resolveActionMs);
         bumpStepId(state);
         return;
       }
@@ -264,7 +265,7 @@ export function advanceResolutionQueue(state: GameState, nowMs: number): void {
           card,
           offeredCards,
         };
-        state.deadline = nowMs + state.settings.resolveActionMs;
+        state.deadline = playerStepDeadline(state, nowMs, state.settings.resolveActionMs);
         bumpStepId(state);
         return;
       }
@@ -280,7 +281,7 @@ export function advanceResolutionQueue(state: GameState, nowMs: number): void {
           actorId: actor.id,
           card,
         };
-        state.deadline = nowMs + state.settings.resolveActionMs;
+        state.deadline = playerStepDeadline(state, nowMs, state.settings.resolveActionMs);
         bumpStepId(state);
         return;
       }
@@ -309,7 +310,7 @@ export function advanceResolutionQueue(state: GameState, nowMs: number): void {
           actorId: actor.id,
           card,
         };
-        state.deadline = nowMs + state.settings.resolveActionMs;
+        state.deadline = playerStepDeadline(state, nowMs, state.settings.resolveActionMs);
         bumpStepId(state);
         return;
       }
@@ -334,7 +335,7 @@ export function advanceResolutionQueue(state: GameState, nowMs: number): void {
           card,
           cardKind: 'JUDGE',
         };
-        state.deadline = nowMs + state.settings.resolveActionMs;
+        state.deadline = playerStepDeadline(state, nowMs, state.settings.resolveActionMs);
         bumpStepId(state);
         return;
       }
@@ -357,7 +358,7 @@ export function advanceResolutionQueue(state: GameState, nowMs: number): void {
           card,
           cardKind: card.kind,
         };
-        state.deadline = nowMs + state.settings.resolveActionMs;
+        state.deadline = playerStepDeadline(state, nowMs, state.settings.resolveActionMs);
         bumpStepId(state);
         return;
       }
@@ -400,7 +401,7 @@ function openReactionWindow(
     sourceCard,
     sourceCardKind,
   };
-  state.deadline = nowMs + state.settings.reactionMs;
+  state.deadline = playerStepDeadline(state, nowMs, state.settings.reactionMs);
   bumpStepId(state);
 
   const attacker = getPlayer(state, attackerId)!;
@@ -494,7 +495,7 @@ export function handleSelectTarget(
         targetId: target.id,
         houseCard: target.houseCard!,
       };
-      state.deadline = nowMs + state.settings.resolveActionMs;
+      state.deadline = playerStepDeadline(state, nowMs, state.settings.resolveActionMs);
       bumpStepId(state);
       appendLog(
         state,
@@ -547,7 +548,7 @@ export function handleSelectTarget(
         targetId: target.id,
         houseCard: target.houseCard!,
       };
-      state.deadline = nowMs + state.settings.resolveActionMs;
+      state.deadline = playerStepDeadline(state, nowMs, state.settings.resolveActionMs);
       bumpStepId(state);
       appendLog(
         state,
@@ -604,7 +605,7 @@ export function handleSelectTwoTargets(
     houseA: targetA.houseCard!,
     houseB: targetB.houseCard!,
   };
-  state.deadline = nowMs + state.settings.resolveActionMs;
+  state.deadline = playerStepDeadline(state, nowMs, state.settings.resolveActionMs);
   bumpStepId(state);
 
   appendLog(
@@ -915,7 +916,7 @@ export function handleSpiritMerchantPeek(
       peekedTokenIndex,
       peekedTokenValue,
     };
-    state.deadline = nowMs + state.settings.resolveActionMs;
+    state.deadline = playerStepDeadline(state, nowMs, state.settings.resolveActionMs);
     bumpStepId(state);
     return { ok: true, state };
   }

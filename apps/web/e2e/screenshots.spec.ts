@@ -17,6 +17,8 @@ const SCREENS = [
   { id: 'lobby', url: '/?demo=lobby', hasTable: false, hasTimer: false, yourTurn: false },
   { id: 'house-view', url: '/?demo=house-view', hasTable: true, hasTimer: true, yourTurn: true },
   { id: 'draft', url: '/?demo=draft', hasTable: true, hasTimer: true, yourTurn: true },
+  { id: 'table-4p', url: '/?demo=table-4p', hasTable: true, hasTimer: true, yourTurn: true },
+  { id: 'table-11p', url: '/?demo=table-11p', hasTable: true, hasTimer: true, yourTurn: true },
   { id: 'night-declare', url: '/?demo=night-declare', hasTable: true, hasTimer: true, yourTurn: true },
   { id: 'night-waiting', url: '/?demo=night-waiting', hasTable: true, hasTimer: true, yourTurn: false },
   { id: 'night-react', url: '/?demo=night-react', hasTable: true, hasTimer: true, yourTurn: true },
@@ -27,6 +29,19 @@ const SCREENS = [
   { id: 'card-explain', url: '/?demo=card-explain', hasTable: true, hasTimer: true, yourTurn: false },
   { id: 'tutorial', url: '/?demo=tutorial', hasTable: true, hasTimer: true, yourTurn: false },
 ] as const;
+
+function rectsOverlap(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+  tolerancePx = 2,
+): boolean {
+  return (
+    a.x + a.width - tolerancePx > b.x &&
+    b.x + b.width - tolerancePx > a.x &&
+    a.y + a.height - tolerancePx > b.y &&
+    b.y + b.height - tolerancePx > a.y
+  );
+}
 
 for (const vp of VIEWPORTS) {
   test.describe(`Viewport ${vp.width}x${vp.height}`, () => {
@@ -72,6 +87,11 @@ for (const vp of VIEWPORTS) {
           )
           .toEqual([]);
 
+        if (screen.id === 'lobby') {
+          await expect(page.getByTestId('room-settings-panel')).toBeVisible();
+          await expect(page.getByTestId('setting-winning-honor')).toHaveText('10');
+        }
+
         if (screen.hasTable) {
           if (vp.isMobile) {
             await expect(page.getByTestId('phone-seat-grid')).toBeVisible();
@@ -81,6 +101,18 @@ for (const vp of VIEWPORTS) {
             await expect(page.getByTestId('phone-seat-grid')).toBeHidden();
           }
           await expect(page.getByTestId('bottom-hand-tray')).toBeVisible();
+        }
+
+        if (screen.id === 'house-view' || screen.id === 'draft' || screen.id === 'table-4p') {
+          await expect(page.getByTestId('waiting-on-names')).toBeVisible();
+        }
+        if (screen.id === 'night-declare' || screen.id === 'night-react' || screen.id === 'table-11p') {
+          await expect(page.getByTestId('waiting-on-names')).toHaveCount(0);
+        }
+
+        if (screen.id === 'game-over') {
+          await expect(page.getByText('R4 · Match Complete')).toBeVisible();
+          await expect(page.getByText('R0 · Match Complete')).toHaveCount(0);
         }
 
         if (screen.hasTimer && !['guidebook', 'guidebook-cards', 'card-explain', 'tutorial'].includes(screen.id)) {
@@ -97,6 +129,30 @@ for (const vp of VIEWPORTS) {
             : page.getByTestId('desktop-seat-ring');
           await expect(seatContainer.getByTestId('standee-alive').first()).toBeVisible();
           await expect(seatContainer.getByTestId('standee-dead').first()).toBeVisible();
+        }
+
+        // Verify 4, 7, and 11 player desktop seats stay inside viewport and never overlap the centre panel
+        if (
+          !vp.isMobile &&
+          (screen.id === 'table-4p' || screen.id === 'draft' || screen.id === 'table-11p')
+        ) {
+          const centerBox = await page.getByTestId('table-center-panel').boundingBox();
+          expect(centerBox).not.toBeNull();
+          const seats = page
+            .getByTestId('desktop-seat-ring')
+            .locator('[data-testid^="desktop-seat-"]');
+          const seatCount = await seats.count();
+          const expectedCount =
+            screen.id === 'table-4p' ? 4 : screen.id === 'draft' ? 7 : 11;
+          expect(seatCount).toBe(expectedCount);
+
+          for (let i = 0; i < seatCount; i++) {
+            const box = await seats.nth(i).boundingBox();
+            expect(box).not.toBeNull();
+            expect(box!.x).toBeGreaterThanOrEqual(-2);
+            expect(box!.x + box!.width).toBeLessThanOrEqual(vp.width + 2);
+            expect(rectsOverlap(box!, centerBox!, 4)).toBe(false);
+          }
         }
 
         // Verify 5:7 aspect ratio & WebP srcset on visible cards
@@ -143,7 +199,6 @@ for (const vp of VIEWPORTS) {
 
           const afterBox = await nav.boundingBox();
           expect(afterBox).not.toBeNull();
-          // Chapter nav must stay in the viewport and pinned at the same vertical position
           expect(afterBox!.y).toBeGreaterThanOrEqual(0);
           expect(afterBox!.y + afterBox!.height).toBeLessThanOrEqual(vp.height);
           expect(Math.abs(afterBox!.y - beforeBox!.y)).toBeLessThanOrEqual(2);

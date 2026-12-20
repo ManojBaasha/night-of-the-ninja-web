@@ -79,6 +79,18 @@ export function bumpStepId(state: GameState): void {
   state.stepId = `step-${state.nextSeq++}`;
 }
 
+/**
+ * Computes deadline for an interactive player decision step.
+ * Returns null when room timers are disabled so the game waits without auto-timing out.
+ */
+export function playerStepDeadline(
+  state: GameState,
+  nowMs: number,
+  durationMs: number,
+): number | null {
+  return state.settings.timersEnabled ? nowMs + durationMs : null;
+}
+
 export function appendLog(
   state: GameState,
   nowMs: number,

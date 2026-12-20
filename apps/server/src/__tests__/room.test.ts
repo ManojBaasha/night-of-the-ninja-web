@@ -436,6 +436,13 @@ function assertWirePayloadHasNoLeaks(
     throw new Error(`Wire payload leaked hasSubmitted to viewer=${String(viewerId)}`);
   }
 
+  // Never leak waitingOnPlayerIds during ANY Night phase (allowed ONLY in HOUSE_VIEW / DRAFT)
+  if (state.phase.startsWith('NIGHT_') && rawPayload.includes('"waitingOnPlayerIds"')) {
+    throw new Error(
+      `Wire payload leaked waitingOnPlayerIds during ${state.phase} to viewer=${String(viewerId)}`,
+    );
+  }
+
   // Never leak unrevealed opponent Houses or pre-GameOver token values
   for (const pub of view.players) {
     const p = state.players.find((sp) => sp.id === pub.id);
@@ -923,4 +930,75 @@ describe('RoomHost Server Integration', () => {
     },
     60_000,
   );
+
+  it('persists host-only room settings in lobby, broadcasts read-only to all, respects timersEnabled=false, and locks on start', async () => {
+    const harness = new TestRoomHarness('SETT', 404);
+    const host = await harness.connect('tok-h', 'Host');
+    const guest1 = await harness.connect('tok-g1', 'Guest1');
+    const guest2 = await harness.connect('tok-g2', 'Guest2');
+    const guest3 = await harness.connect('tok-g3', 'Guest3');
+
+    // Non-host cannot update settings
+    await harness.sendAction(guest1, {
+      type: 'UPDATE_SETTINGS',
+      playerId: guest1.playerId!,
+      settings: { winningHonorScore: 15 },
+    });
+    expect(
+      guest1.parsedMessages.filter((m) => m.type === 'ERROR').at(-1)?.code,
+    ).toBe('NOT_HOST');
+    expect(host.latestView!.settings.winningHonorScore).toBe(10);
+
+    // Host updates timers, winning honor, and turns decision timers off
+    await harness.sendAction(host, {
+      type: 'UPDATE_SETTINGS',
+      playerId: host.playerId!,
+      settings: {
+        timersEnabled: false,
+        houseViewMs: 18_000,
+        draftPickMs: 40_000,
+        declareMs: 22_000,
+        resolveActionMs: 35_000,
+        reactionMs: 11_000,
+        revealBeatMs: 7_000,
+        winningHonorScore: 12,
+      },
+    });
+
+    // Everyone sees the identical updated room settings
+    for (const c of [host, guest1, guest2, guest3]) {
+      expect(c.latestView!.settings.timersEnabled).toBe(false);
+      expect(c.latestView!.settings.winningHonorScore).toBe(12);
+      expect(c.latestView!.settings.draftPickMs).toBe(40_000);
+      expect(c.latestView!.settings.revealBeatMs).toBe(7_000);
+    }
+
+    // Simulate Durable Object storage restart — settings survive & reconnected host sees them
+    harness.simulateRestart();
+    const reconnectedHost = await harness.connect('tok-h', 'Host');
+    expect(reconnectedHost.latestView!.settings.winningHonorScore).toBe(12);
+    expect(reconnectedHost.latestView!.settings.timersEnabled).toBe(false);
+
+    // Start game -> HOUSE_VIEW has no alarm (timersEnabled=false) and shows waitingOnPlayerIds
+    await harness.sendAction(reconnectedHost, {
+      type: 'START_GAME',
+      playerId: reconnectedHost.playerId!,
+      stepId: reconnectedHost.latestView!.stepId,
+    });
+    expect(reconnectedHost.latestView!.phase).toBe('HOUSE_VIEW');
+    expect(reconnectedHost.latestView!.deadline).toBeNull();
+    expect(harness.storage.alarmAt).toBeNull();
+    expect(reconnectedHost.latestView!.submissionProgress?.waitingOnPlayerIds).toHaveLength(4);
+
+    // Settings are locked once game starts (even for host)
+    await harness.sendAction(reconnectedHost, {
+      type: 'UPDATE_SETTINGS',
+      playerId: reconnectedHost.playerId!,
+      settings: { winningHonorScore: 6 },
+    });
+    expect(
+      reconnectedHost.parsedMessages.filter((m) => m.type === 'ERROR').at(-1)?.code,
+    ).toBe('INVALID_PHASE');
+    expect(reconnectedHost.latestView!.settings.winningHonorScore).toBe(12);
+  });
 });

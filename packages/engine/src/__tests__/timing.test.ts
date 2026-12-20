@@ -254,4 +254,57 @@ describe('No-Tell Timing and Fixed Phase Beats', () => {
     }
     expect(victims.size).toBeGreaterThanOrEqual(3);
   });
+
+  it('supports host-only lobby settings (presets, custom timers, winning score, timers off) and locks them on game start', () => {
+    let state = createStartedGame(4, 88);
+    // Already started -> UPDATE_SETTINGS is locked and rejected even for the host
+    const locked = applyAction(state, {
+      type: 'UPDATE_SETTINGS',
+      playerId: state.hostId!,
+      settings: { winningHonorScore: 15 },
+    });
+    expect(locked.ok).toBe(false);
+    if (!locked.ok) expect(locked.code).toBe('INVALID_PHASE');
+
+    // Create a fresh lobby game with timersEnabled: false and custom winningHonorScore: 6
+    let lobby = createStartedGame(4, 99, {
+      timersEnabled: false,
+      winningHonorScore: 6,
+      revealBeatMs: 3_000,
+    });
+    expect(lobby.settings.timersEnabled).toBe(false);
+    expect(lobby.settings.winningHonorScore).toBe(6);
+
+    // HOUSE_VIEW has no deadline when timers are off
+    expect(lobby.phase).toBe('HOUSE_VIEW');
+    expect(lobby.deadline).toBeNull();
+
+    // Everyone readies -> DRAFT_PICK_1 also has no deadline
+    for (const p of lobby.players) {
+      lobby = applyActionOrThrow(lobby, { type: 'READY_HOUSE_VIEW', playerId: p.id });
+    }
+    expect(lobby.phase).toBe('DRAFT_PICK_1');
+    expect(lobby.deadline).toBeNull();
+
+    // Complete Draft 1 & 2 manually -> NIGHT_SPY ANNOUNCE beat STILL has a deadline (auto-advances)
+    for (const p of lobby.players) {
+      const pack = projectStateForPlayer(lobby, p.id).self!.draftPack!;
+      lobby = applyActionOrThrow(lobby, { type: 'DRAFT_PICK', playerId: p.id, cardId: pack[0]!.id });
+    }
+    expect(lobby.phase).toBe('DRAFT_PICK_2');
+    expect(lobby.deadline).toBeNull();
+
+    for (const p of lobby.players) {
+      const pack = projectStateForPlayer(lobby, p.id).self!.draftPack!;
+      lobby = applyActionOrThrow(lobby, { type: 'DRAFT_PICK', playerId: p.id, cardId: pack[0]!.id });
+    }
+    expect(lobby.phase).toBe('NIGHT_SPY');
+    expect(lobby.round!.nightStep).toBe('ANNOUNCE');
+    expect(lobby.deadline).not.toBeNull();
+
+    // Advance ANNOUNCE beat -> DECLARE has deadline === null when timers are off
+    lobby = applyActionOrThrow(lobby, { type: 'ADVANCE_TIMEOUT' });
+    expect(lobby.round!.nightStep).toBe('DECLARE');
+    expect(lobby.deadline).toBeNull();
+  });
 });

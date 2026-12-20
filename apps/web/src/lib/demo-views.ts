@@ -66,7 +66,19 @@ const DEMO_CARDS: Record<string, NinjaCard> = {
 };
 
 function makePlayers(count = 7): PublicPlayerView[] {
-  const names = ['Kenji', 'Aiko', 'Ren', 'Sora', 'Yuki', 'Taro', 'Hana'];
+  const names = [
+    'Kenji',
+    'Aiko',
+    'Ren',
+    'Sora',
+    'Yuki',
+    'Taro',
+    'Hana',
+    'Kaito',
+    'Mei',
+    'Riku',
+    'Yumi',
+  ];
   return names.slice(0, count).map((name, seat) => ({
     id: `p-${seat + 1}`,
     name,
@@ -170,7 +182,11 @@ export function getDemoFixture(screen: string): DemoFixture | null {
         view: {
           ...base,
           phase: 'HOUSE_VIEW',
-          submissionProgress: { submitted: 4, total: 7 },
+          submissionProgress: {
+            submitted: 4,
+            total: 7,
+            waitingOnPlayerIds: ['p-1', 'p-4', 'p-6'],
+          },
           prompt: { kind: 'HOUSE_VIEW', ready: false },
         },
       };
@@ -181,13 +197,56 @@ export function getDemoFixture(screen: string): DemoFixture | null {
         view: {
           ...base,
           phase: 'DRAFT_PICK_1',
-          submissionProgress: { submitted: 3, total: 7 },
+          submissionProgress: {
+            submitted: 3,
+            total: 7,
+            waitingOnPlayerIds: ['p-1', 'p-3', 'p-5', 'p-7'],
+          },
           self: {
             ...base.self!,
             hand: [],
             draftPack: [DEMO_CARDS.spy2!, DEMO_CARDS.shapeshifter!, DEMO_CARDS.shinobi3!],
           },
           prompt: { kind: 'DRAFT_PICK', pickNumber: 1, alreadyPicked: false },
+        },
+      };
+
+    case 'table-4p':
+      return {
+        playerId: 'p-1',
+        view: {
+          ...base,
+          phase: 'DRAFT_PICK_1',
+          players: makePlayers(4),
+          submissionProgress: {
+            submitted: 2,
+            total: 4,
+            waitingOnPlayerIds: ['p-1', 'p-3'],
+          },
+          self: {
+            ...base.self!,
+            hand: [],
+            draftPack: [DEMO_CARDS.spy2!, DEMO_CARDS.shapeshifter!, DEMO_CARDS.shinobi3!],
+          },
+          prompt: { kind: 'DRAFT_PICK', pickNumber: 1, alreadyPicked: false },
+        },
+      };
+
+    case 'table-11p':
+      return {
+        playerId: 'p-1',
+        view: {
+          ...base,
+          phase: 'NIGHT_SPY',
+          nightStep: 'DECLARE',
+          players: makePlayers(11),
+          submissionProgress: { submitted: 6, total: 11 },
+          prompt: {
+            kind: 'DECLARE_PHASE',
+            canAct: true,
+            alreadyDeclared: false,
+            matchingCardIds: ['spy-2'],
+          },
         },
       };
 
@@ -308,6 +367,7 @@ export function getDemoFixture(screen: string): DemoFixture | null {
         view: {
           ...base,
           phase: 'GAME_OVER',
+          roundNumber: 4,
           deadline: null,
           players: overPlayers,
           self: {

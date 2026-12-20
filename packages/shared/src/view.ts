@@ -160,6 +160,12 @@ export type ActivePromptView =
 export interface SubmissionProgress {
   submitted: number;
   total: number;
+  /**
+   * Player IDs who have not locked in yet.
+   * ONLY populated during HOUSE_VIEW, DRAFT_PICK_1, and DRAFT_PICK_2 (where every player must act).
+   * STRICTLY omitted during Night DECLARE and all Night steps so timing never leaks roles.
+   */
+  waitingOnPlayerIds?: string[];
 }
 
 export interface PlayerGameView {

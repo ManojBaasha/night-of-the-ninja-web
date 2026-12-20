@@ -1,4 +1,10 @@
-import type { GameAction, HouseCard, NightPhase, NinjaCard } from '@notn/shared';
+import type {
+  GameAction,
+  HouseCard,
+  NightPhase,
+  NinjaCard,
+  RoomSettings,
+} from '@notn/shared';
 import {
   applyActionOrThrow,
   createInitialGameState,
@@ -8,8 +14,12 @@ import {
   type GameState,
 } from '../index.js';
 
-export function createStartedGame(playerCount: number, seed = 42): GameState {
-  let state = createInitialGameState({ roomCode: 'TEST', seed });
+export function createStartedGame(
+  playerCount: number,
+  seed = 42,
+  settings?: Partial<RoomSettings>,
+): GameState {
+  let state = createInitialGameState({ roomCode: 'TEST', seed, settings });
   let t = 1_000;
   for (let i = 0; i < playerCount; i++) {
     state = applyActionOrThrow(
