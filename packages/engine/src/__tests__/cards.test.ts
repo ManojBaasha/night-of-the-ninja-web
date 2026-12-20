@@ -106,25 +106,40 @@ describe('All 13 Ninja Cards and Special Interactions', () => {
     });
   });
 
-  it('Shapeshifter (Trickster #1) secretly swaps Houses without updating targets seenHouseCard', () => {
+  it('Shapeshifter (Trickster #1) locks both targets to Covered on BOTH swap and no-swap, re-covers exposed Houses, and shows named targets while waiting', () => {
+    // Case A: swap = true (plus re-covering an already-exposed House!)
     let state = createScriptedNightState({
       phase: 'NIGHT_TRICKSTER',
       players: [
         { id: 'p1', house: L1, hand: ['shapeshifter-1'] },
         { id: 'p2', house: C1, hand: [] },
-        { id: 'p3', house: L2, hand: [] },
+        { id: 'p3', house: L2, hand: ['troublemaker-3'] },
         { id: 'p4', house: C2, hand: [] },
       ],
     });
+    // Simulate p2's House already exposed prior to an early/recovered Shapeshifter
+    state.players.find((p) => p.id === 'p2')!.houseRevealed = true;
 
     state = applyActionOrThrow(state, {
       type: 'DECLARE_PHASE_CARDS',
       playerId: 'p1',
       cardIds: ['shapeshifter-1'],
     });
-    for (const pid of ['p2', 'p3', 'p4']) {
-      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
-    }
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p2',
+      cardIds: [],
+    });
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p3',
+      cardIds: ['troublemaker-3'],
+    });
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p4',
+      cardIds: [],
+    });
 
     state = applyActionOrThrow(state, {
       type: 'SELECT_TWO_TARGETS',
@@ -133,16 +148,17 @@ describe('All 13 Ninja Cards and Special Interactions', () => {
       targetBId: 'p3',
     });
 
-    // Only p1 sees the peeked Houses
+    // Only p1 sees the peeked Houses; bystanders see named targets ['p2', 'p3'] while waiting
     expect(projectStateForPlayer(state, 'p1').prompt).toMatchObject({
       kind: 'DECIDE_SWAP',
       houseA: C1,
       houseB: L2,
     });
-    expect(projectStateForPlayer(state, 'p2').prompt).toEqual({
+    expect(projectStateForPlayer(state, 'p4').prompt).toEqual({
       kind: 'WAITING_FOR_ACTION',
       actorId: 'p1',
       cardKind: 'SHAPESHIFTER',
+      targetIds: ['p2', 'p3'],
     });
 
     state = applyActionOrThrow(state, {
@@ -151,14 +167,73 @@ describe('All 13 Ninja Cards and Special Interactions', () => {
       swap: true,
     });
 
-    // Server truth swapped p2 <-> p3
+    // Server truth swapped p2 <-> p3 and re-covered p2's previously exposed House
     expect(state.players.find((p) => p.id === 'p2')!.houseCard).toEqual(L2);
     expect(state.players.find((p) => p.id === 'p3')!.houseCard).toEqual(C1);
+    expect(state.players.find((p) => p.id === 'p2')!.houseRevealed).toBe(false);
 
-    // Client views STILL show their originally seen House cards (no peeking at new House!)
-    expect(projectStateForPlayer(state, 'p2').self!.seenHouseCard).toEqual(C1);
-    expect(projectStateForPlayer(state, 'p3').self!.seenHouseCard).toEqual(L2);
-    expect(projectStateForPlayer(state, 'p2').self!.shapeshifterActedThisRound).toBe(true);
+    // Both selected targets see Covered (seenHouseCard: null, houseInspectionLocked: true)
+    expect(projectStateForPlayer(state, 'p2').self!.seenHouseCard).toBeNull();
+    expect(projectStateForPlayer(state, 'p2').self!.houseInspectionLocked).toBe(true);
+    expect(projectStateForPlayer(state, 'p3').self!.seenHouseCard).toBeNull();
+    expect(projectStateForPlayer(state, 'p3').self!.houseInspectionLocked).toBe(true);
+    // Unselected p4 still sees their own House normally
+    expect(projectStateForPlayer(state, 'p4').self!.seenHouseCard).toEqual(C2);
+    expect(projectStateForPlayer(state, 'p4').self!.houseInspectionLocked).toBe(false);
+
+    // Later public flip (Troublemaker #3 revealing p2) overrides the lock!
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p3', targetId: 'p2' });
+    expect(projectStateForPlayer(state, 'p4').prompt).toEqual({
+      kind: 'WAITING_FOR_ACTION',
+      actorId: 'p3',
+      cardKind: 'TROUBLEMAKER',
+      targetIds: ['p2'],
+    });
+    state = applyActionOrThrow(state, {
+      type: 'TROUBLEMAKER_DECIDE',
+      playerId: 'p3',
+      reveal: true,
+    });
+    expect(projectStateForPlayer(state, 'p2').self!.seenHouseCard).toEqual(L2);
+    expect(projectStateForPlayer(state, 'p4').players.find((p) => p.id === 'p2')!.revealedHouse).toEqual(L2);
+
+    // Case B: swap = false STILL locks both selected seats to Covered to conceal the choice
+    let stateNoSwap = createScriptedNightState({
+      phase: 'NIGHT_TRICKSTER',
+      players: [
+        { id: 'p1', house: L1, hand: ['shapeshifter-1'] },
+        { id: 'p2', house: C1, hand: [] },
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+    });
+    stateNoSwap = applyActionOrThrow(stateNoSwap, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['shapeshifter-1'],
+    });
+    for (const pid of ['p2', 'p3', 'p4']) {
+      stateNoSwap = applyActionOrThrow(stateNoSwap, {
+        type: 'DECLARE_PHASE_CARDS',
+        playerId: pid,
+        cardIds: [],
+      });
+    }
+    stateNoSwap = applyActionOrThrow(stateNoSwap, {
+      type: 'SELECT_TWO_TARGETS',
+      playerId: 'p1',
+      targetAId: 'p2',
+      targetBId: 'p3',
+    });
+    stateNoSwap = applyActionOrThrow(stateNoSwap, {
+      type: 'SHAPESHIFTER_DECIDE',
+      playerId: 'p1',
+      swap: false,
+    });
+    expect(projectStateForPlayer(stateNoSwap, 'p2').self!.seenHouseCard).toBeNull();
+    expect(projectStateForPlayer(stateNoSwap, 'p2').self!.houseInspectionLocked).toBe(true);
+    expect(projectStateForPlayer(stateNoSwap, 'p3').self!.seenHouseCard).toBeNull();
+    expect(projectStateForPlayer(stateNoSwap, 'p3').self!.houseInspectionLocked).toBe(true);
   });
 
   it('Grave Digger (Trickster #2) can play a discarded card immediately (including kill + reaction) OR keep it for later, and rejects playing reactions immediately', () => {
@@ -511,5 +586,48 @@ describe('All 13 Ninja Cards and Special Interactions', () => {
     expect(stateRonin.lastRoundSummary!.winningHouse).toBeNull();
     expect(stateRonin.lastRoundSummary!.isTotalTie).toBe(false);
     expect(stateRonin.lastRoundSummary!.awardedPlayerIds).toEqual(['p5']);
+  });
+
+  it('clears private knowledge and prior-round private log entries at the start of a new round', () => {
+    let state = createScriptedNightState({
+      phase: 'NIGHT_SHINOBI',
+      players: [
+        { id: 'p1', house: L1, hand: ['shinobi-1'] },
+        { id: 'p2', house: C1, hand: [] },
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+    });
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['shinobi-1'],
+    });
+    for (const pid of ['p2', 'p3', 'p4']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p2' });
+    // Bystanders see named Shinobi target while waiting
+    expect(projectStateForPlayer(state, 'p3').prompt).toEqual({
+      kind: 'WAITING_FOR_ACTION',
+      actorId: 'p1',
+      cardKind: 'SHINOBI',
+      targetIds: ['p2'],
+    });
+    state = applyActionOrThrow(state, { type: 'SHINOBI_DECIDE', playerId: 'p1', kill: false });
+    expect(projectStateForPlayer(state, 'p1').self!.knowledge).toHaveLength(1);
+
+    // Advance PHASE_END -> HOUSE_REVEAL -> SCORING -> Round 2 HOUSE_VIEW
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' });
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' });
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' });
+    expect(state.phase).toBe('HOUSE_VIEW');
+    expect(state.round!.number).toBe(2);
+
+    // Round 1 knowledge and private peek logs cleared; only Round 2 private House log exists
+    const p1View = projectStateForPlayer(state, 'p1');
+    expect(p1View.self!.knowledge).toEqual([]);
+    const privateLogs = p1View.log.filter((e) => e.isPrivate);
+    expect(privateLogs.every((e) => e.round === 2)).toBe(true);
   });
 });

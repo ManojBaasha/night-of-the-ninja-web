@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyActionOrThrow, compareSurvivingHouseRanks } from '../index.js';
+import { applyActionOrThrow, compareSurvivingHouseRanks, projectStateForPlayer } from '../index.js';
 import { createScriptedNightState } from './test-helpers.js';
 
 const L1 = { id: 'lotus-1', house: 'LOTUS' as const, rank: 1 };
@@ -19,7 +19,7 @@ describe('House Reveal, Tiebreaks, Ronin, and End-of-Round Win Check', () => {
     expect(compareSurvivingHouseRanks([], [])).toBeNull();
   });
 
-  it('awards all winning House members (dead or alive) plus surviving Ronin', () => {
+  it('awards all winning House members (dead or alive) plus surviving Ronin, flipping ONLY surviving Houses at Reveal', () => {
     let state = createScriptedNightState({
       phase: 'NIGHT_SHINOBI',
       players: [
@@ -37,6 +37,14 @@ describe('House Reveal, Tiebreaks, Ronin, and End-of-Round Win Check', () => {
     state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // PHASE_END -> HOUSE_REVEAL
     expect(state.lastRoundSummary!.winningHouse).toBe('LOTUS');
     expect(state.lastRoundSummary!.awardedPlayerIds).toEqual(['p1', 'p2', 'p5']);
+
+    // Only surviving Houses (p1, p4, p5) are revealed; dead p2 & p3 remain hidden!
+    expect(Object.keys(state.lastRoundSummary!.revealedHouses).sort()).toEqual(['p1', 'p4', 'p5']);
+    const p4View = projectStateForPlayer(state, 'p4');
+    expect(p4View.players.find((p) => p.id === 'p1')!.revealedHouse).toEqual(L1);
+    expect(p4View.players.find((p) => p.id === 'p2')!.revealedHouse).toBeNull();
+    expect(p4View.players.find((p) => p.id === 'p3')!.revealedHouse).toBeNull();
+    expect(p4View.players.find((p) => p.id === 'p5')!.revealedHouse).toEqual(RONIN);
 
     state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // HOUSE_REVEAL -> SCORING
     expect(state.players.find((p) => p.id === 'p1')!.tokens).toHaveLength(1);
@@ -124,5 +132,29 @@ describe('House Reveal, Tiebreaks, Ronin, and End-of-Round Win Check', () => {
     tieState = applyActionOrThrow(tieState, { type: 'ADVANCE_TIMEOUT' });
     expect(tieState.phase).toBe('GAME_OVER');
     expect(tieState.winnerIds).toEqual(['p1', 'p2']);
+
+    // Verify shared competition ranking (1, 1, 3, 4, 4, 4) and GAME_OVER terminal scrub
+    expect(tieState.finalStandings).toEqual([
+      { playerId: 'p1', name: 'p1', place: 1, score: 11, tokens: [4, 4, 3] },
+      { playerId: 'p2', name: 'p2', place: 1, score: 11, tokens: [4, 4, 3] },
+      { playerId: 'p3', name: 'p3', place: 3, score: 4, tokens: [2, 2] },
+      { playerId: 'p4', name: 'p4', place: 4, score: 0, tokens: [] },
+      { playerId: 'p5', name: 'p5', place: 4, score: 0, tokens: [] },
+      { playerId: 'p6', name: 'p6', place: 4, score: 0, tokens: [] },
+    ]);
+
+    // Terminal state scrub: no hidden cards, observations, entropy, or private logs left
+    expect(tieState.rngSeed).toBe(0);
+    expect(tieState.round).toBeNull();
+    expect(tieState.tokenBag).toEqual([]);
+    expect(tieState.reserveTokenBag).toEqual([]);
+    expect(tieState.log.every((e) => e.visibility === 'PUBLIC')).toBe(true);
+    for (const p of tieState.players) {
+      expect(p.hand).toEqual([]);
+      expect(p.knowledge).toEqual([]);
+      expect(p.seenHouseCard).toBeNull();
+    }
+    // Dead unrevealed p4's houseCard was scrubbed to null
+    expect(tieState.players.find((p) => p.id === 'p4')!.houseCard).toBeNull();
   });
 });

@@ -63,22 +63,25 @@ export function createScriptedNightState(opts: {
     t++,
   );
 
-  // Overwrite round/player state directly for surgical scenario setup
+  // Restore deterministic seat order matching opts.players for surgical scenario setup
   let tokSeq = 900;
-  for (let i = 0; i < opts.players.length; i++) {
-    const spec = opts.players[i]!;
-    const pl = state.players[i]!;
-    pl.alive = spec.alive ?? true;
-    pl.houseCard = { ...spec.house };
-    pl.seenHouseCard = { ...spec.house };
-    pl.houseRevealed = false;
-    pl.hand = spec.hand.map(getCardById);
-    pl.tokens = (spec.tokenValues ?? []).map((v) => ({
+  state.players = opts.players.map((spec, i) => ({
+    id: spec.id,
+    name: spec.name ?? spec.id,
+    seat: i,
+    connected: true,
+    alive: spec.alive ?? true,
+    houseCard: { ...spec.house },
+    seenHouseCard: { ...spec.house },
+    houseInspectionLocked: false,
+    houseRevealed: false,
+    hand: spec.hand.map(getCardById),
+    tokens: (spec.tokenValues ?? []).map((v) => ({
       id: `test-tok-${tokSeq++}`,
       value: v,
-    }));
-    pl.knowledge = [];
-  }
+    })),
+    knowledge: [],
+  }));
 
   state.phase = opts.phase;
   state.deadline = 20_000;
@@ -126,45 +129,68 @@ export function pickRandomBotActionFromViews(
   // Check spectator view first so we only project the player(s) who actually need to act
   const specView = projectStateForPlayer(state, null);
   const specPrompt = specView.prompt;
+  const stepId = specView.stepId;
   if (!specPrompt || specPrompt.kind === 'PHASE_BEAT') {
-    return { action: { type: 'ADVANCE_TIMEOUT' }, nextSeed: seed };
+    return { action: { type: 'ADVANCE_TIMEOUT', stepId }, nextSeed: seed };
   }
 
-  let candidateIds: string[] = [];
+  let playerId: string | null = null;
+  let view: ReturnType<typeof projectStateForPlayer> | null = null;
+
   if (specPrompt.kind === 'WAITING_FOR_ACTION') {
-    candidateIds = [specPrompt.actorId];
+    playerId = specPrompt.actorId;
+    view = projectStateForPlayer(state, playerId);
   } else if (specPrompt.kind === 'WAITING_FOR_REACTION') {
-    candidateIds = [specPrompt.targetId];
-  } else if (specPrompt.kind === 'HOUSE_VIEW' || specPrompt.kind === 'DRAFT_PICK') {
-    candidateIds = specView.players
-      .filter((p) => !p.hasSubmitted)
-      .map((p) => p.id);
-  } else if (specPrompt.kind === 'DECLARE_PHASE') {
-    candidateIds = specView.players
-      .filter((p) => p.alive && !p.hasSubmitted)
-      .map((p) => p.id);
+    playerId = specPrompt.targetId;
+    view = projectStateForPlayer(state, playerId);
+  } else if (
+    specPrompt.kind === 'HOUSE_VIEW' ||
+    specPrompt.kind === 'DRAFT_PICK' ||
+    specPrompt.kind === 'DECLARE_PHASE'
+  ) {
+    // Public view intentionally hides WHICH individual player hasn't locked in (anti-tell).
+    // Probe players starting at a random offset using each player's own view.
+    const pool =
+      specPrompt.kind === 'DECLARE_PHASE'
+        ? specView.players.filter((p) => p.alive).map((p) => p.id)
+        : specView.players.map((p) => p.id);
+
+    if (pool.length > 0) {
+      const startRoll = nextInt(seed, pool.length);
+      seed = startRoll.nextSeed;
+      for (let offset = 0; offset < pool.length; offset++) {
+        const pid = pool[(startRoll.value + offset) % pool.length]!;
+        const candidateView = projectStateForPlayer(state, pid);
+        const pr = candidateView.prompt;
+        if (
+          (pr?.kind === 'HOUSE_VIEW' && !pr.ready) ||
+          (pr?.kind === 'DRAFT_PICK' && !pr.alreadyPicked) ||
+          (pr?.kind === 'DECLARE_PHASE' && pr.canAct && !pr.alreadyDeclared)
+        ) {
+          playerId = pid;
+          view = candidateView;
+          break;
+        }
+      }
+    }
   }
 
-  if (candidateIds.length === 0) {
-    return { action: { type: 'ADVANCE_TIMEOUT' }, nextSeed: seed };
+  if (!playerId || !view || !view.prompt) {
+    return { action: { type: 'ADVANCE_TIMEOUT', stepId }, nextSeed: seed };
   }
 
-  const pickActor = nextInt(seed, candidateIds.length);
-  seed = pickActor.nextSeed;
-  const playerId = candidateIds[pickActor.value]!;
-  const view = projectStateForPlayer(state, playerId);
-  const prompt = view.prompt!;
+  const prompt = view.prompt;
 
   switch (prompt.kind) {
     case 'HOUSE_VIEW':
-      return { action: { type: 'READY_HOUSE_VIEW', playerId }, nextSeed: seed };
+      return { action: { type: 'READY_HOUSE_VIEW', playerId, stepId }, nextSeed: seed };
 
     case 'DRAFT_PICK': {
       const pack = view.self!.draftPack!;
       const idx = nextInt(seed, pack.length);
       seed = idx.nextSeed;
       return {
-        action: { type: 'DRAFT_PICK', playerId, cardId: pack[idx.value]!.id },
+        action: { type: 'DRAFT_PICK', playerId, cardId: pack[idx.value]!.id, stepId },
         nextSeed: seed,
       };
     }
@@ -179,7 +205,7 @@ export function pickRandomBotActionFromViews(
         if (r.value > 0) chosen.push(id);
       }
       return {
-        action: { type: 'DECLARE_PHASE_CARDS', playerId, cardIds: chosen },
+        action: { type: 'DECLARE_PHASE_CARDS', playerId, cardIds: chosen, stepId },
         nextSeed: seed,
       };
     }
@@ -192,6 +218,7 @@ export function pickRandomBotActionFromViews(
           type: 'SELECT_TARGET',
           playerId,
           targetId: prompt.validTargetIds[idx.value]!,
+          stepId,
         },
         nextSeed: seed,
       };
@@ -211,6 +238,7 @@ export function pickRandomBotActionFromViews(
           playerId,
           targetAId: targetAId!,
           targetBId,
+          stepId,
         },
         nextSeed: seed,
       };
@@ -220,7 +248,7 @@ export function pickRandomBotActionFromViews(
       const r = nextInt(seed, 2);
       seed = r.nextSeed;
       return {
-        action: { type: 'SHAPESHIFTER_DECIDE', playerId, swap: r.value === 1 },
+        action: { type: 'SHAPESHIFTER_DECIDE', playerId, swap: r.value === 1, stepId },
         nextSeed: seed,
       };
     }
@@ -238,6 +266,7 @@ export function pickRandomBotActionFromViews(
           playerId,
           cardId: card.id,
           playImmediately: canPlayNow && r.value === 1,
+          stepId,
         },
         nextSeed: seed,
       };
@@ -247,7 +276,7 @@ export function pickRandomBotActionFromViews(
       const r = nextInt(seed, 2);
       seed = r.nextSeed;
       return {
-        action: { type: 'TROUBLEMAKER_DECIDE', playerId, reveal: r.value === 1 },
+        action: { type: 'TROUBLEMAKER_DECIDE', playerId, reveal: r.value === 1, stepId },
         nextSeed: seed,
       };
     }
@@ -270,6 +299,7 @@ export function pickRandomBotActionFromViews(
             targetId,
             peekType: 'TOKEN',
             tokenIndex: tokIdx.value,
+            stepId,
           },
           nextSeed: seed,
         };
@@ -280,6 +310,7 @@ export function pickRandomBotActionFromViews(
           playerId,
           targetId,
           peekType: 'HOUSE',
+          stepId,
         },
         nextSeed: seed,
       };
@@ -300,12 +331,13 @@ export function pickRandomBotActionFromViews(
             swap: true,
             myTokenIndex: myIdx.value,
             theirTokenIndex: theirIdx.value,
+            stepId,
           },
           nextSeed: seed,
         };
       }
       return {
-        action: { type: 'SPIRIT_MERCHANT_SWAP', playerId, swap: false },
+        action: { type: 'SPIRIT_MERCHANT_SWAP', playerId, swap: false, stepId },
         nextSeed: seed,
       };
     }
@@ -315,7 +347,7 @@ export function pickRandomBotActionFromViews(
       seed = r.nextSeed;
       if (r.value === 0) {
         return {
-          action: { type: 'THIEF_STEAL', playerId, targetId: null },
+          action: { type: 'THIEF_STEAL', playerId, targetId: null, stepId },
           nextSeed: seed,
         };
       }
@@ -331,6 +363,7 @@ export function pickRandomBotActionFromViews(
           playerId,
           targetId,
           theirTokenIndex: tokIdx.value,
+          stepId,
         },
         nextSeed: seed,
       };
@@ -340,7 +373,7 @@ export function pickRandomBotActionFromViews(
       const r = nextInt(seed, 2);
       seed = r.nextSeed;
       return {
-        action: { type: 'SHINOBI_DECIDE', playerId, kill: r.value === 1 },
+        action: { type: 'SHINOBI_DECIDE', playerId, kill: r.value === 1, stepId },
         nextSeed: seed,
       };
     }
@@ -348,7 +381,7 @@ export function pickRandomBotActionFromViews(
     case 'REACT_TO_KILL': {
       if (prompt.playableReactionCardIds.length === 0) {
         return {
-          action: { type: 'REACT_TO_KILL', playerId, cardId: null },
+          action: { type: 'REACT_TO_KILL', playerId, cardId: null, stepId },
           nextSeed: seed,
         };
       }
@@ -357,7 +390,7 @@ export function pickRandomBotActionFromViews(
       seed = r.nextSeed;
       if (r.value === 0) {
         return {
-          action: { type: 'REACT_TO_KILL', playerId, cardId: null },
+          action: { type: 'REACT_TO_KILL', playerId, cardId: null, stepId },
           nextSeed: seed,
         };
       }
@@ -368,12 +401,13 @@ export function pickRandomBotActionFromViews(
           type: 'REACT_TO_KILL',
           playerId,
           cardId: prompt.playableReactionCardIds[cIdx.value]!,
+          stepId,
         },
         nextSeed: seed,
       };
     }
 
     default:
-      return { action: { type: 'ADVANCE_TIMEOUT' }, nextSeed: seed };
+      return { action: { type: 'ADVANCE_TIMEOUT', stepId }, nextSeed: seed };
   }
 }

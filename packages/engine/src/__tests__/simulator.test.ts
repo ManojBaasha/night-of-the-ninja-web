@@ -6,7 +6,7 @@ import {
 } from '../index.js';
 import { createStartedGame, pickRandomBotActionFromViews } from './test-helpers.js';
 
-function assertInvariants(state: GameState): void {
+function assertActiveInvariants(state: GameState): void {
   // Conservation of Honor tokens (35 primary + 5 extra = 40 total)
   const heldTokens = state.players.reduce((sum, p) => sum + p.tokens.length, 0);
   expect(state.tokenBag.length + state.reserveTokenBag.length + heldTokens).toBe(40);
@@ -28,6 +28,37 @@ function assertInvariants(state: GameState): void {
   }
 }
 
+function assertTerminalScrubAndStandings(state: GameState): void {
+  // Terminal scrub invariants
+  expect(state.rngSeed).toBe(0);
+  expect(state.round).toBeNull();
+  expect(state.tokenBag).toHaveLength(0);
+  expect(state.reserveTokenBag).toHaveLength(0);
+  expect(state.log.every((e) => e.visibility === 'PUBLIC')).toBe(true);
+  for (const p of state.players) {
+    expect(p.hand).toHaveLength(0);
+    expect(p.knowledge).toHaveLength(0);
+    expect(p.seenHouseCard).toBeNull();
+  }
+
+  // Standings invariants: competition ranking (1, 1, 3) descending by score
+  expect(state.finalStandings).not.toBeNull();
+  const standings = state.finalStandings!;
+  expect(standings).toHaveLength(state.players.length);
+  for (let i = 0; i < standings.length; i++) {
+    const cur = standings[i]!;
+    if (i === 0) {
+      expect(cur.place).toBe(1);
+    } else {
+      const prev = standings[i - 1]!;
+      expect(cur.score).toBeLessThanOrEqual(prev.score);
+      expect(cur.place).toBe(cur.score === prev.score ? prev.place : i + 1);
+    }
+  }
+  const firstPlaceIds = standings.filter((s) => s.place === 1).map((s) => s.playerId);
+  expect(new Set(firstPlaceIds)).toEqual(new Set(state.winnerIds));
+}
+
 describe('Random-Bot Game Simulator (1,000 Games)', () => {
   it('completes 1,000 full games across 4 to 11 players with zero deadlocks and intact invariants', () => {
     const TOTAL_GAMES = 1_000;
@@ -40,34 +71,37 @@ describe('Random-Bot Game Simulator (1,000 Games)', () => {
       let botSeed = 900_000 + g * 31;
       let steps = 0;
 
-      while (state.phase !== 'GAME_OVER') {
-        if (steps >= 2_000) {
-          throw new Error(
-            `Deadlock detected in game #${g} (${playerCount}p) at phase=${state.phase} step=${state.round?.nightStep}`,
-          );
+        let lastRoundNumber = state.round?.number ?? 0;
+        while (state.phase !== 'GAME_OVER') {
+          if (steps >= 2_000) {
+            throw new Error(
+              `Deadlock detected in game #${g} (${playerCount}p) at phase=${state.phase} step=${state.round?.nightStep}`,
+            );
+          }
+
+          const { action, nextSeed } = pickRandomBotActionFromViews(state, botSeed, 0.05);
+          botSeed = nextSeed;
+          state = applyActionOrThrow(state, action, 1_000 + steps * 50);
+          steps++;
+
+          if (state.round) lastRoundNumber = state.round.number;
+
+          if (state.phase !== 'GAME_OVER' && steps % 25 === 0) {
+            assertActiveInvariants(state);
+          }
         }
 
-        const { action, nextSeed } = pickRandomBotActionFromViews(state, botSeed, 0.05);
-        botSeed = nextSeed;
-        state = applyActionOrThrow(state, action, 1_000 + steps * 50);
-        steps++;
+        assertTerminalScrubAndStandings(state);
+        expect(state.winnerIds.length).toBeGreaterThanOrEqual(1);
 
-        if (steps % 25 === 0) {
-          assertInvariants(state);
+        const maxScore = Math.max(...state.players.map(playerHonorTotal));
+        expect(maxScore).toBeGreaterThanOrEqual(state.settings.winningHonorScore);
+        for (const wid of state.winnerIds) {
+          const winner = state.players.find((p) => p.id === wid)!;
+          expect(playerHonorTotal(winner)).toBe(maxScore);
         }
-      }
 
-      assertInvariants(state);
-      expect(state.winnerIds.length).toBeGreaterThanOrEqual(1);
-
-      const maxScore = Math.max(...state.players.map(playerHonorTotal));
-      expect(maxScore).toBeGreaterThanOrEqual(state.settings.winningHonorScore);
-      for (const wid of state.winnerIds) {
-        const winner = state.players.find((p) => p.id === wid)!;
-        expect(playerHonorTotal(winner)).toBe(maxScore);
-      }
-
-      totalRounds += state.round?.number ?? 0;
+        totalRounds += lastRoundNumber;
       countsByPlayerCount.set(playerCount, (countsByPlayerCount.get(playerCount) ?? 0) + 1);
     }
 

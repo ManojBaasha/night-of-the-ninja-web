@@ -135,4 +135,85 @@ describe('No-Tell Timing and Fixed Phase Beats', () => {
     expect(state.paused).toBe(false);
     expect(state.deadline).not.toBeNull();
   });
+
+  it('tracks aggregate locked-in count during DECLARE and enforces fresh stepId barriers across consecutive steps by the same actor', () => {
+    let state = createScriptedNightState({
+      phase: 'NIGHT_SHINOBI',
+      players: [
+        { id: 'p1', house: L1, hand: ['shinobi-1'] },
+        { id: 'p2', house: C1, hand: [] },
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+    });
+
+    const declareStepId = state.stepId;
+    expect(projectStateForPlayer(state, 'p2').submissionProgress).toEqual({
+      submitted: 0,
+      total: 4,
+    });
+
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['shinobi-1'],
+      stepId: declareStepId,
+    });
+    expect(projectStateForPlayer(state, 'p2').submissionProgress).toEqual({
+      submitted: 1,
+      total: 4,
+    });
+
+    for (const pid of ['p2', 'p3', 'p4']) {
+      state = applyActionOrThrow(state, {
+        type: 'DECLARE_PHASE_CARDS',
+        playerId: pid,
+        cardIds: [],
+        stepId: declareStepId,
+      });
+    }
+
+    // Entered RESOLVE (PICK_TARGET) with a fresh stepId
+    const pickTargetStepId = state.stepId;
+    expect(pickTargetStepId).not.toBe(declareStepId);
+
+    // Submitting with stale stepId is rejected
+    const stale = applyAction(state, {
+      type: 'SELECT_TARGET',
+      playerId: 'p1',
+      targetId: 'p2',
+      stepId: declareStepId,
+    });
+    expect(stale.ok).toBe(false);
+    if (!stale.ok) expect(stale.code).toBe('STALE_STEP');
+
+    // Valid target selection moves same actor p1 to SHINOBI_DECIDE_KILL with ANOTHER fresh stepId
+    state = applyActionOrThrow(state, {
+      type: 'SELECT_TARGET',
+      playerId: 'p1',
+      targetId: 'p2',
+      stepId: pickTargetStepId,
+    });
+    const decideKillStepId = state.stepId;
+    expect(decideKillStepId).not.toBe(pickTargetStepId);
+
+    // Replaying previous stepId on the consecutive action fails
+    const doubleTap = applyAction(state, {
+      type: 'SHINOBI_DECIDE',
+      playerId: 'p1',
+      kill: true,
+      stepId: pickTargetStepId,
+    });
+    expect(doubleTap.ok).toBe(false);
+    if (!doubleTap.ok) expect(doubleTap.code).toBe('STALE_STEP');
+
+    // Fresh stepId succeeds
+    state = applyActionOrThrow(state, {
+      type: 'SHINOBI_DECIDE',
+      playerId: 'p1',
+      kill: false,
+      stepId: decideKillStepId,
+    });
+    expect(state.round!.nightStep).toBe('PHASE_END');
+  });
 });

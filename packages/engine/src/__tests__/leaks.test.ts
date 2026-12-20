@@ -39,10 +39,13 @@ function assertNoLeaksForViewer(state: GameState, viewerId: string | null): void
     throw new Error(`Leaked opaque token ID to viewer=${String(viewerId)}`);
   }
 
-  // 2. Public player records must never leak unrevealed Houses or pre-GameOver token values
+  // 2. Public player records must never leak unrevealed Houses, individual lock state, or pre-GameOver token values
   for (let i = 0; i < state.players.length; i++) {
     const p = state.players[i]!;
     const pub = view.players[i]!;
+    if ('hasSubmitted' in pub) {
+      throw new Error(`Individual lock state hasSubmitted leaked on PublicPlayerView`);
+    }
     if (!p.houseRevealed) {
       assertEq(pub.revealedHouse, null, `Unrevealed house leaked for ${p.id}`);
     } else {
@@ -54,28 +57,48 @@ function assertNoLeaksForViewer(state: GameState, viewerId: string | null): void
     }
   }
 
-  // 3. Self view invariants (including Shapeshifter amnesia)
+  // 3. Self view invariants (including Shapeshifter inspection lock -> Covered)
   if (viewerId === null) {
     assertEq(view.self, null, 'Spectator should have self === null');
   } else {
     const me = state.players.find((p) => p.id === viewerId)!;
     if (!view.self) throw new Error(`Missing self view for ${viewerId}`);
-    // Must show seenHouseCard, NEVER silently leak post-Shapeshifter houseCard
+    assertEq(
+      view.self.houseInspectionLocked,
+      me.houseInspectionLocked,
+      `houseInspectionLocked mismatch for ${viewerId}`,
+    );
+    const expectedOwnHouse =
+      me.houseRevealed && me.houseCard
+        ? me.houseCard
+        : me.houseInspectionLocked
+          ? null
+          : me.seenHouseCard;
     assertDeepEq(
       view.self.seenHouseCard,
-      me.seenHouseCard,
-      `seenHouseCard mismatch (possible Shapeshifter leak) for ${viewerId}`,
+      expectedOwnHouse,
+      `seenHouseCard mismatch (possible Shapeshifter lock leak) for ${viewerId}`,
     );
   }
 
-  // 4. Prompt must NEVER expose secret peeks to non-actors
+  // 4. Prompt must NEVER expose secret peeks to non-actors (public targetIds are allowed)
   if (round?.pendingAction && viewerId !== round.pendingAction.actorId) {
+    const pending = round.pendingAction;
+    const expectedTargetIds =
+      pending.kind === 'DECIDE_SWAP'
+        ? [pending.targetAId, pending.targetBId]
+        : pending.kind === 'DECIDE_REVEAL' ||
+            pending.kind === 'SPIRIT_MERCHANT_SWAP' ||
+            pending.kind === 'SHINOBI_DECIDE_KILL'
+          ? [pending.targetId]
+          : [];
     assertDeepEq(
       view.prompt,
       {
         kind: 'WAITING_FOR_ACTION',
-        actorId: round.pendingAction.actorId,
-        cardKind: round.pendingAction.card.kind,
+        actorId: pending.actorId,
+        cardKind: pending.card.kind,
+        targetIds: expectedTargetIds,
       },
       `Secret action prompt leaked to non-actor ${String(viewerId)}`,
     );

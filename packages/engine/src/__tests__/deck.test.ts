@@ -2,12 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   buildHonorTokens,
   createHouseDeck,
+  createInitialGameState,
   createNinjaDeck,
   createShuffledTokenBags,
   DEFAULT_EXTRA_HONOR_TOKEN_DISTRIBUTION,
   DEFAULT_HONOR_TOKEN_DISTRIBUTION,
   MAX_PLAYERS,
   MIN_PLAYERS,
+  RULES_VERSION,
+  validateFullHouseCatalog,
+  validateNinjaDeck,
+  validateTokenDistributions,
 } from '../index.js';
 
 describe('Deck and Honor Token Catalog', () => {
@@ -82,5 +87,42 @@ describe('Deck and Honor Token Catalog', () => {
     const custom = createShuffledTokenBags(123, { 2: 10, 3: 15, 4: 10 }, { 2: 1, 3: 2, 4: 2 });
     expect(custom.primaryBag).toHaveLength(35);
     expect(custom.reserveBag).toHaveLength(5);
+  });
+
+  it('validates manifests at startup and freezes rulesVersion on GameState', () => {
+    const state = createInitialGameState({ roomCode: 'VALD' });
+    expect(state.rulesVersion).toBe(RULES_VERSION);
+    expect(() => validateFullHouseCatalog()).not.toThrow();
+
+    const validDeck = createNinjaDeck();
+    expect(() => validateNinjaDeck(validDeck)).not.toThrow();
+
+    // Wrong total
+    expect(() => validateNinjaDeck(validDeck.slice(0, 32))).toThrow(/expected 33/);
+
+    // Duplicate ID
+    const dupIdDeck = [...validDeck];
+    dupIdDeck[1] = { ...dupIdDeck[0]! };
+    expect(() => validateNinjaDeck(dupIdDeck)).toThrow(/duplicate card ID/);
+
+    // Duplicate priority within phase
+    const dupPrioDeck = validDeck.map((c) =>
+      c.id === 'spy-2' ? { ...c, initiative: 1 } : c,
+    );
+    expect(() => validateNinjaDeck(dupPrioDeck)).toThrow(/duplicate priority/);
+
+    // Invalid Honor token totals
+    expect(() =>
+      validateTokenDistributions({ 2: 10, 3: 10, 4: 10 }, { 2: 2, 3: 2, 4: 1 }),
+    ).toThrow(/expected 35/);
+    expect(() =>
+      validateTokenDistributions({ 2: 14, 3: 14, 4: 7 }, { 2: 1, 3: 1, 4: 1 }),
+    ).toThrow(/expected 5/);
+    expect(() =>
+      createInitialGameState({
+        roomCode: 'BAD',
+        tokenDistribution: { 2: 10, 3: 10, 4: 10 },
+      }),
+    ).toThrow();
   });
 });
