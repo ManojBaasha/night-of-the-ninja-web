@@ -1,8 +1,10 @@
 import "server-only";
-import type { TransactionSql } from "postgres";
+import type { JSONValue, TransactionSql } from "postgres";
 import { z } from "zod";
+import type { ResultRow } from "@/lib/play";
 import { roomStatusSchema, roomViewSchema, type RoomView } from "@/lib/rooms";
 import { AuthResponseError } from "@/server/auth/http";
+import type { MatchAdapter } from "./match";
 
 export type RoomTx = TransactionSql;
 
@@ -115,7 +117,17 @@ export async function departureOptions(sql: RoomTx, roomId: string) {
   };
 }
 
-export async function projectRoom(sql: RoomTx, roomId: string, actor: string, adapterEnabled: boolean) {
+async function readResults(sql: RoomTx, matchId: string) {
+  const rows = await sql<ResultRow[]>`
+    select user_id as "userId", points, place, won, forfeited, rounds, survived, eliminations
+    from private.results r join private.seats s using (match_id, user_id)
+    where r.match_id = ${matchId} order by s.seat_no
+  `;
+  return rows.map((row) => ({ ...row }));
+}
+
+export async function projectRoom(sql: RoomTx, roomId: string, actor: string, adapter?: MatchAdapter) {
+  const adapterEnabled = Boolean(adapter);
   const [row] = await sql`
     select r.id, r.code, r.host_id, r.status, r.revision::text, r.roster_epoch::text,
            r.match_id, r.topic, m.step_id
@@ -137,6 +149,24 @@ export async function projectRoom(sql: RoomTx, roomId: string, actor: string, ad
   if (room.status === "lobby" || room.status === "results") legalActions.push("LEAVE");
   if (hostLobby && block === null) legalActions.push("START");
   if (room.status === "playing") legalActions.push("FORFEIT");
+  if (room.status === "results" && room.host_id === actor) legalActions.push("REOPEN");
+
+  // The reducer projection is the only path from match state to a client.
+  let game: RoomView["publicBoard"]["game"] = null;
+  let privateSelf: RoomView["privateSelf"] = null;
+  if (room.status === "playing" && room.match_id && adapter) {
+    const [match] = await sql<{ state: JSONValue }[]>`
+      select state from private.matches
+      where id = ${room.match_id} and status = 'live' and rules_version = ${adapter.rulesVersion}
+    `;
+    const projection = match && adapter.project(match.state, actor);
+    if (projection) {
+      game = projection.game;
+      privateSelf = projection.self;
+      legalActions.push(...projection.actions);
+    }
+  }
+  const results = room.status === "results" && room.match_id ? await readResults(sql, room.match_id) : null;
 
   let departureVote: RoomView["publicBoard"]["departureVote"] = null;
   if (room.status === "playing" && viewer.connected) {
@@ -162,8 +192,8 @@ export async function projectRoom(sql: RoomTx, roomId: string, actor: string, ad
     selfId: actor,
     matchId: room.match_id,
     stepId: row.step_id,
-    publicBoard: { code: room.code, startBlock: block, departureVote },
-    privateSelf: null,
+    publicBoard: { code: room.code, startBlock: block, departureVote, game, results },
+    privateSelf,
     legalActions,
   });
 }

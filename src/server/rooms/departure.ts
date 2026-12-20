@@ -1,22 +1,11 @@
 import "server-only";
-import type { JSONValue } from "postgres";
 import type { RoomCommand } from "@/lib/rooms";
 import { AuthResponseError } from "@/server/auth/http";
+import { commitMatch, lockMatch, type MatchAdapter } from "./match";
 import { invalidateVotes, resetReadiness } from "./presence";
 import { departureOptions, readRoster, type RoomRow, type RoomTx } from "./store";
 
-export type MatchState = { state: JSONValue; stepId: string };
-export type MatchAdapter = {
-  rulesVersion: string;
-  initialize(orderedUserIds: readonly string[]): MatchState;
-  // Invoked once with all departures under the room and match locks. The
-  // reducer owns checkpoint restore, frozen balances, recap and fresh entropy.
-  retire(input: {
-    state: JSONValue;
-    departingUserIds: readonly string[];
-    remainingUserIds: readonly string[];
-  }): MatchState;
-};
+export type { MatchAdapter, MatchState } from "./match";
 
 async function removeMembers(sql: RoomTx, roomId: string, departed: readonly string[]) {
   await sql`
@@ -30,8 +19,11 @@ async function updateRoomAfterRemoval(sql: RoomTx, room: RoomRow, status: RoomRo
   const roster = await readRoster(sql, room.id, null);
   const host = roster.find((member) => member.userId === room.host_id && member.connected)
     ?? roster.find((member) => member.connected);
+  const [current] = await sql<{ status: RoomRow["status"] }[]>`select status from private.rooms where id = ${room.id}`;
+  // A departure that completes the match leaves the room on its results.
+  const next = current.status === "results" ? "results" : status;
   await sql`
-    update private.rooms set status = ${roster.length ? status : "closed"}, host_id = ${host?.userId ?? null},
+    update private.rooms set status = ${roster.length ? next : "closed"}, host_id = ${host?.userId ?? null},
       match_id = ${matchId}, revision = revision + 1, roster_epoch = roster_epoch + 1, topic = gen_random_uuid()
     where id = ${room.id}
   `;
@@ -44,6 +36,15 @@ export async function leaveRoom(sql: RoomTx, room: RoomRow, actor: string) {
   await updateRoomAfterRemoval(sql, room, room.status, room.match_id);
 }
 
+async function voidMatch(sql: RoomTx, room: RoomRow, matchId: string, now: Date) {
+  await sql`
+    update private.matches set status = 'void', state = null, entropy_key = null, ended_at = ${now}
+    where id = ${matchId}
+  `;
+  await resetReadiness(sql, room.id);
+  await updateRoomAfterRemoval(sql, room, "lobby", null);
+}
+
 async function retireSeats(
   sql: RoomTx, room: RoomRow, matchId: string, departed: string[], now: Date,
   adapter: MatchAdapter | undefined, abandon: boolean,
@@ -54,29 +55,21 @@ async function retireSeats(
     where match_id = ${matchId} and user_id in ${sql(departed)} and not retired
   `;
   const remaining = await readRoster(sql, room.id, matchId);
-  if (abandon || remaining.length < 4) {
-    await sql`
-      update private.matches set status = 'void', state = null, ended_at = ${now} where id = ${matchId}
-    `;
-    await resetReadiness(sql, room.id);
-    await updateRoomAfterRemoval(sql, room, "lobby", null);
-  } else {
-    if (!adapter) throw new AuthResponseError(409, "DEPARTURE_UNAVAILABLE");
-    const [match] = await sql<{ state: JSONValue; step_id: string }[]>`
-      select state, step_id from private.matches where id = ${matchId} and rules_version = ${adapter.rulesVersion}
-    `;
-    if (!match) throw new AuthResponseError(409, "DEPARTURE_UNAVAILABLE");
-    const next = adapter.retire({
-      state: match.state,
-      departingUserIds: departed,
-      remainingUserIds: remaining.map(({ userId }) => userId),
-    });
-    if (next.stepId === match.step_id) throw new Error("Departure must rotate the match step");
-    await sql`
-      update private.matches set state = ${sql.json(next.state)}, step_id = ${next.stepId} where id = ${matchId}
-    `;
-    await updateRoomAfterRemoval(sql, room, "playing", matchId);
-  }
+  if (abandon || remaining.length < 4) return voidMatch(sql, room, matchId, now);
+
+  if (!adapter) throw new AuthResponseError(409, "DEPARTURE_UNAVAILABLE");
+  const match = await lockMatch(sql, matchId, adapter.rulesVersion);
+  if (!match) throw new AuthResponseError(409, "DEPARTURE_UNAVAILABLE");
+  const next = adapter.retire({
+    state: match.state,
+    entropyKey: match.entropyKey,
+    departingUserIds: departed,
+    remainingUserIds: remaining.map(({ userId }) => userId),
+  });
+  if (next.stepId === match.stepId) throw new Error("Departure must rotate the match step");
+  const outcome = await commitMatch(sql, room, match, next, now);
+  if (outcome === "void") return voidMatch(sql, room, matchId, now);
+  await updateRoomAfterRemoval(sql, room, "playing", matchId);
 }
 
 type DepartureCommand = Extract<RoomCommand, { kind: "FORFEIT" | "RETIRE_VOTE" | "ABANDON_VOTE" }>;
