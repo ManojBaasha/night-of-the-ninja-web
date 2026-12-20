@@ -189,6 +189,18 @@ Reviewed card and Honor conservation, exclusive zone placement, interruptible ne
 
 Physical iOS Safari, Android Chrome and hosted Auth/HTTPS remain pending. Milestone 5 owns server REOPEN, results migration, `/play/[id]`, real Start, Gate 5 privacy/recovery matrix and B1 Chrome playthrough to a visible terminal state. No deployment.
 
+#### V1 readings to confirm (engine implementer)
+
+These follow existing V1 text; they are not new silent rulings. Owner or independent review should confirm before claiming tabletop fidelity:
+
+1. Seat order is the room service shuffle; the engine does not reshuffle seats.
+2. Thief may steal from a dead seat (exchanges may target the dead; kills still require living targets).
+3. Each minted reserve Honor batch is shuffled before draws.
+4. A recovered card from a past ordinary phase that is kept for later becomes expired.
+5. Spirit Merchant and Thief always present their follow-up prompt, offering only none when nothing else is legal.
+6. Public events name a Spirit Merchant’s target seat but not the inspected item.
+7. Token moves renew opaque handles so the transfer is public without exposing value.
+
 ### 2026-12-20 · Milestone 5
 
 Implemented private game integration on branch `cursor/milestone-5-private-play-5b44`, from milestone 4 at `cursor/milestone-4-game-engine-5b44`. Commits run from `808d90a` to `079b00a`, and Gate 5 passed on `079b00a`. Rules version `notn-core-v1-provisional` is unchanged. No new rule ambiguities were resolved. No hosted changes, deployment or purchases.
