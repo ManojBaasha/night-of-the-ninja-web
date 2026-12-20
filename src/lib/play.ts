@@ -148,6 +148,7 @@ export const publicGameSchema = z.strictObject({
     revealed: z.record(seat, houseIdSchema),
     mastermind: seat.nullable(),
     tokenCounts: z.record(seat, count),
+    awards: z.record(seat, z.array(tokenValueSchema)),
   }).nullable(),
 });
 
@@ -184,6 +185,29 @@ export const resultRowSchema = z.strictObject({
   eliminations: count,
 });
 
+export const finalRecapSchema = z.strictObject({
+  outcome: outcomeSchema,
+  recipients: z.array(seat),
+  revealed: z.record(seat, houseIdSchema),
+  mastermind: seat.nullable(),
+  tokenCounts: z.record(seat, count),
+  awards: z.record(seat, z.array(tokenValueSchema)),
+});
+
+export const statsDeltaSchema = z.strictObject({
+  before: z.strictObject({
+    games: count,
+    wins: count,
+    winRate: z.number().min(0).max(1),
+  }),
+  after: z.strictObject({
+    games: count,
+    wins: count,
+    winRate: z.number().min(0).max(1),
+  }),
+  awardValues: z.array(tokenValueSchema),
+});
+
 export type PlayChoice = z.infer<typeof choiceSchema>;
 export type PlayChoiceOption = z.infer<typeof playChoiceOptionSchema>;
 export type PublicGame = z.infer<typeof publicGameSchema>;
@@ -191,3 +215,5 @@ export type PrivateSelf = z.infer<typeof privateSelfSchema>;
 export type GameEvent = z.infer<typeof eventSchema>;
 export type GameObservation = z.infer<typeof observationSchema>;
 export type ResultRow = z.infer<typeof resultRowSchema>;
+export type FinalRecap = z.infer<typeof finalRecapSchema>;
+export type StatsDelta = z.infer<typeof statsDeltaSchema>;

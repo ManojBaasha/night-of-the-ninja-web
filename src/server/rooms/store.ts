@@ -1,8 +1,9 @@
 import "server-only";
 import type { JSONValue, TransactionSql } from "postgres";
 import { z } from "zod";
-import type { ResultRow } from "@/lib/play";
+import { finalRecapSchema, type ResultRow } from "@/lib/play";
 import { roomStatusSchema, roomViewSchema, type RoomView } from "@/lib/rooms";
+import { deriveStats } from "@/lib/stats";
 import { AuthResponseError } from "@/server/auth/http";
 import type { MatchAdapter } from "./match";
 
@@ -128,6 +129,13 @@ async function readResults(sql: RoomTx, matchId: string) {
   return rows.map((row) => ({ ...row }));
 }
 
+async function readFinalRecap(sql: RoomTx, matchId: string) {
+  const [row] = await sql<{ final_recap: unknown }[]>`
+    select final_recap from private.matches where id = ${matchId} and status = 'completed'
+  `;
+  return row?.final_recap ?? null;
+}
+
 export async function projectRoom(sql: RoomTx, roomId: string, actor: string, adapter?: MatchAdapter) {
   const adapterEnabled = Boolean(adapter);
   const [row] = await sql`
@@ -169,6 +177,32 @@ export async function projectRoom(sql: RoomTx, roomId: string, actor: string, ad
     }
   }
   const results = room.status === "results" && room.match_id ? await readResults(sql, room.match_id) : null;
+  const rawRecap = room.status === "results" && room.match_id ? await readFinalRecap(sql, room.match_id) : null;
+  const finalRecap = rawRecap ? finalRecapSchema.parse(rawRecap) : null;
+  let statsDelta: RoomView["publicBoard"]["statsDelta"] = null;
+  if (results && finalRecap && results.some((row) => row.userId === actor)) {
+    const history = await sql<{
+      matchId: string;
+      won: boolean;
+      forfeited: boolean;
+      points: number;
+      rounds: number;
+      survived: number;
+      eliminations: number;
+    }[]>`
+      select match_id as "matchId", won, forfeited, points, rounds, survived, eliminations
+      from private.results
+      where user_id = ${actor}
+      order by finished_at asc, match_id asc
+    `;
+    const after = deriveStats(history);
+    const before = deriveStats(history.filter((row) => row.matchId !== room.match_id));
+    statsDelta = {
+      before: { games: before.games, wins: before.wins, winRate: before.winRate },
+      after: { games: after.games, wins: after.wins, winRate: after.winRate },
+      awardValues: [...(finalRecap.awards[actor] ?? [])],
+    };
+  }
 
   let departureVote: RoomView["publicBoard"]["departureVote"] = null;
   if (room.status === "playing" && viewer.connected) {
@@ -194,7 +228,15 @@ export async function projectRoom(sql: RoomTx, roomId: string, actor: string, ad
     selfId: actor,
     matchId: room.match_id,
     stepId: row.step_id,
-    publicBoard: { code: room.code, startBlock: block, departureVote, game, results },
+    publicBoard: {
+      code: room.code,
+      startBlock: block,
+      departureVote,
+      game,
+      results,
+      finalRecap,
+      statsDelta,
+    },
     privateSelf,
     legalActions,
   });

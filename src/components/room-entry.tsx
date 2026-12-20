@@ -69,7 +69,8 @@ export function HomeRooms() {
       <ErrorNotice message={message} />
       <div className="entry-links">
         {resource.kind === "signedOut" && <Link href={authPath("/signup", "/")}>Create an account</Link>}
-        {resource.kind === "ready" && <Link href="/avatar">Edit avatar</Link>}
+        {resource.kind === "ready" && <Link href="/avatar">Your profile</Link>}
+        {resource.kind === "ready" && <>{" · "}<Link href="/leaderboard">Leaderboard</Link></>}
       </div>
     </div>
   );

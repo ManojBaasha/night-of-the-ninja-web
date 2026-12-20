@@ -74,8 +74,21 @@ function decide(view: RoomView, rng: DecisionRng, policy: Policy): Decision {
 }
 
 async function readMatch(matchId: string) {
-  const [row] = await sql<{ status: string; state: LiveMatch | null; step_id: string; entropy_key: string | null }[]>`
-    select status, state, step_id, entropy_key from private.matches where id = ${matchId}
+  const [row] = await sql<{
+    status: string;
+    state: LiveMatch | null;
+    step_id: string;
+    entropy_key: string | null;
+    final_recap: {
+      outcome: object;
+      recipients: string[];
+      revealed: Record<string, string>;
+      mastermind: string | null;
+      tokenCounts: Record<string, number>;
+      awards: Record<string, number[]>;
+    } | null;
+  }[]>`
+    select status, state, step_id, entropy_key, final_recap from private.matches where id = ${matchId}
   `;
   return row;
 }
@@ -279,6 +292,11 @@ describe("Gate 5 integrated Night of the Ninja", () => {
 
     const finished = await readMatch(t.matchId);
     expect(finished).toMatchObject({ status: "completed", state: null, entropy_key: null });
+    expect(finished.final_recap).toMatchObject({
+      outcome: expect.any(Object),
+      recipients: expect.any(Array),
+      awards: expect.any(Object),
+    });
     const rows = await readResults(t.matchId);
     expect(rows.map(({ user_id }) => user_id)).toEqual(t.seats.slice().sort());
     const max = Math.max(...rows.map(({ points }) => points));
@@ -291,6 +309,16 @@ describe("Gate 5 integrated Night of the Ninja", () => {
       const view = views[id];
       expect(view).toMatchObject({ status: "results", matchId: t.matchId, privateSelf: null });
       expect(view.publicBoard.game).toBeNull();
+      expect(view.publicBoard.finalRecap).toEqual(finished.final_recap);
+      expect(view.publicBoard.statsDelta).toMatchObject({
+        before: { games: 0, wins: 0, winRate: 0 },
+        after: {
+          games: 1,
+          wins: rows.find(({ user_id }) => user_id === id)!.won ? 1 : 0,
+          winRate: rows.find(({ user_id }) => user_id === id)!.won ? 1 : 0,
+        },
+        awardValues: finished.final_recap!.awards[id] ?? [],
+      });
       expect(view.publicBoard.results!.map(({ userId, points, won }) => ({ userId, points, won })).sort((a, b) => a.userId.localeCompare(b.userId)))
         .toEqual(rows.map(({ user_id, points, won }) => ({ userId: user_id, points, won })));
       expect(view.legalActions.includes("REOPEN")).toBe(id === view.hostId);

@@ -54,6 +54,7 @@ export type RecapView = {
   revealed: Record<SeatId, HouseId>;
   mastermind: SeatId | null;
   tokenCounts: Record<SeatId, number>;
+  awards: Record<SeatId, TokenValue[]>;
 };
 
 export type ObservationView = Observation;
@@ -97,6 +98,9 @@ function recapView(recap: RecapSummary): RecapView {
     revealed: { ...recap.revealed },
     mastermind: recap.mastermind,
     tokenCounts: { ...recap.tokenCounts },
+    awards: Object.fromEntries(
+      Object.entries(recap.awards).map(([seat, values]) => [seat, [...values]]),
+    ),
   };
 }
 
