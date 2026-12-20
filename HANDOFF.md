@@ -1,6 +1,6 @@
 # Implementation handoff
 
-Current state: milestone 5 integration code is on branch `feature/original-game-engine`. Lanterns & Moths ([contract](docs/moonlit-game.md)) is wired into the room service, results storage and the play screen. Gate 5 is **not yet passed**. The Supabase integration suite, the browser suite and the B1 playthrough could not run in this session because Docker is unavailable on the Windows machine. Run them before milestone 6.
+Current state: milestone 5 integration code is on branch `feature/original-game-engine`. Lanterns & Moths ([contract](docs/moonlit-game.md)) is wired into the room service, results storage and the play screen. Local Supabase now runs under Docker Desktop. The Supabase integration suite, the full browser suite and the B1 playthrough pass against the production build. Gate 5 is **partly passed**: integrated P1–P8 per-seat payload review and the in-match F-cases (F3, F5, F6, F8–F11, F14) are still unrun. F1 is an intermittent timing failure that also occurs on `main`.
 
 | Milestone | Deliverable | Entry condition |
 |---|---|---|
@@ -8,7 +8,7 @@ Current state: milestone 5 integration code is on branch `feature/original-game-
 | [2](prompts/02.md) | Private rooms and test adapter | Complete |
 | [3](prompts/03.md) | Realtime and reconnect | Complete |
 | [4](prompts/04.md) | Lanterns & Moths reducer and projections | Implemented; unit, projection and simulation checks pass |
-| [5](prompts/05.md) | Private game integration | Code complete; Gate 5 Supabase/browser checks unrun |
+| [5](prompts/05.md) | Private game integration | Integration and B1 pass; P1–P8 payload review and in-match F-cases pending |
 | [6](prompts/06.md) | Results UI and release checks | Gate 5 passes |
 
 Use the [Lanterns & Moths engine contract](docs/moonlit-game.md) for rules, private views and acceptance fixtures, with [visibility](docs/visibility.md) for departures and phone presentation. Prompts 04–06 still name the tabletop files; read “docs/game.md / docs/scenarios.md” in them as docs/moonlit-game.md. The tabletop contract in docs/game.md is historical and must not be implemented. Balance values (Moth counts, charm mix, awards, 10-ember target) are first-draft and should be playtested.
@@ -212,3 +212,29 @@ Built on `2da786e`, on the same branch. No hosted changes, purchases or changes 
 Self-review by the implementing model checked lock order, that a duplicate final move cannot write results twice (room lock, step rotation and the results primary key), that forfeited viewers cannot read results, and that the room view schema rejects unexpected fields. `next dev` wrote an agent-rules block into AGENTS.md during the visual check; the file was restored rather than committed.
 
 **Next steps before Gate 5 can pass:** on a machine with Docker, run `pnpm exec supabase migration up --local`, `pnpm test:integration` and `pnpm test:e2e`. Then write `pnpm test:play` and `pnpm test:play:headed` per docs/browser-playthroughs.md, complete B1 in isolated browser contexts, and capture per-seat payloads for P1–P8. Sound cues are not implemented, and motion is limited to border transitions under `prefers-reduced-motion`. Physical devices are still pending.
+
+### 2026-12-20 · Milestone 5 · Gate 5 local checks
+
+Built on `5ee36cd`, on the same branch. No hosted changes, purchases or changes to `main`.
+
+- **Environment** — Windows 11 with WSL 2 and Docker Desktop 4.103.0 (Engine 29.10.2). Supabase CLI 2.75.0 pulled its pinned images from `public.ecr.aws/supabase`. The first `supabase start` applied all six migrations, then timed out waiting on Storage. The stack now runs with `supabase start -x storage-api,imgproxy,studio,edge-runtime,logflare,vector,postgres-meta`, because the app uses only Postgres, Auth, PostgREST, Realtime, Kong and Mailpit. `.env.local` (ignored) was written from `supabase status` with a fresh random `night_app` password and rate-limit key, and private-only Realtime was enabled through the local management endpoint (HTTP 200). No secret was printed or committed.
+- **B1 playthrough** — new `tests/e2e/play.spec.ts`, plus `pnpm test:play` and `pnpm test:play:headed`. Four isolated mobile Chrome contexts (320, 390 and 430 px wide) sign up through the UI, one at a time to respect the signup limiter. They join by typed code, by pasted link, and through an unauthenticated invite → login → signup → invite round trip. The run checks host-only Start, readiness on every phone, and the redirect to `/play`. Each seat then runs its own loop, reading only its own visible headings, labels and enabled controls and uncovering only its own cards. It never reads another seat's screen, network payloads or server state. The run finishes when every phone shows the same final standings, and a separate Postgres observer confirms four `private.results` rows for the room. Stall detection reports a sanitized per-seat summary (route, instruction, enabled buttons, last four actions) without hands or sides.
+
+#### Actual checks
+
+| Command or case | Actual outcome |
+|---|---|
+| `pnpm lint`, `pnpm typecheck`, `pnpm build` | Exit 0. |
+| `pnpm test` | Exit 0. 84 passed. |
+| `pnpm test:integration` | Exit 0. 21 passed, including the full 4-seat match, stale-step rejection, forfeit 5→4, result rows and REOPEN in `game.test.ts`. Passed on the first run. |
+| `pnpm test:e2e` run 1 | 21/22. **B1 failed**: a 45 s stall at "3 of 4 locked in" with no detail about the other seats. Added per-seat stall diagnostics. |
+| `pnpm test:play` reruns | The next run failed fast in the commit panel: `radio.nth(NaN)`. The target list was counted as zero because the table remounted, re-covering the cards, between the visibility check and the count. Fixes are in the test only: an empty list is treated as "re-read the screen", and a 5 s action timeout turns into an "interrupted" step instead of a failure. The next `pnpm test:play` passed: 4 seats, 48 s, 97 actions, every charm played, plus trade, keep, vote, abstain and continue. |
+| `pnpm test:e2e` run 2 | 21/22. B1 failed on its first `page.goto('/signup')`, because the new 5 s default also applied to navigation while the server was busy. Navigation now has its own 30 s timeout. |
+| `pnpm test:e2e` run 3 | 21/22. B1 passed (54 s, 101 actions). **F1 failed**: after a socket disconnect, no heartbeat poll arrived within the test's 8 s window. |
+| F1 investigation | On this branch, F1 failed 2 of 8 isolated runs (`--repeat-each`). A detached worktree of untouched `origin/main` (`8afabe9`) with the same local stack failed 1 of 10 runs, the same way. The client's fallback poll waits 3–5 s plus reconnect time, so an 8 s window is tight on this machine. The cause is not on this branch. Left unchanged. Timing logs added to the test temporarily were removed, and the worktree was deleted. |
+| `pnpm test:e2e` run 4 (final) | **Exit 0. 22/22 passed**, including B1 (27 s, 60 actions). |
+| P1–P8 per-seat payload review with the real engine | **Not run.** Needs a capture of each seat's `privateSelf` across a live match, compared against docs/moonlit-game.md. |
+| F3, F5, F6, F8–F11, F14 during a live match | **Not run** as in-match cases. Existing F1, F2, F4 and F7 coverage ran in the lobby, with the real adapter wired. |
+| `pnpm test:sim` | Not rerun. Engine unchanged since 8,000/8,000. |
+
+**Next steps:** add an observer-side capture of each seat's `privateSelf` during B1 and check P1–P8. Add in-match departure, background and reconnect cases (F3, F5, F6, F8–F11, F14). Decide with the repository owners whether F1's 8 s poll window should widen; it is a pre-existing test on `main`. Physical devices and hosted checks are still pending.
