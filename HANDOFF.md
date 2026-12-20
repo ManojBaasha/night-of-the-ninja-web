@@ -1,6 +1,6 @@
 # Implementation handoff
 
-Current state is milestone 5 complete on `main` (`084e385`, merged from [#2](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/2); [#1](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/1) closed as superseded). Gates 1–5 pass against local Supabase, the pure engine campaign and the production build, including B1 in four Chrome contexts through visible results. Physical-device checks remain pending. Milestone 6 (results UI and release checks, B2–B6) is next. Do not deploy.
+Current state is milestone 6 in closeout. Gates 1–5 remain on `main`; M6 product (stats, history, leaderboard, results awards/delta) merged via [#4](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/4) as `89bda28`. Closeout continues on [#5](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/5) (`cursor/milestone-6-gate-closeout-5b44`): B1+B2 rematch verified, B3–B6 specs landed, release report started. Hosted Auth hardening and physical F13 remain pending. No further production deploy without an explicit request.
 
 | Milestone | Deliverable | Entry condition |
 |---|---|---|
@@ -366,3 +366,25 @@ Confirmed `private.results` exists, private-only Realtime remains enabled, and `
 ### 2026-12-19 · Merged to main
 
 Merged PR #2 into `main` as `084e385` (America/Los_Angeles evening). PR #1 closed as superseded (its Milestone 4 commit is already in #2). No further code changes in this pass. Next authorized work is [milestone 6](prompts/06.md). Do not deploy.
+
+### 2026-12-19 · Milestone 6 (in progress)
+
+Product work merged to `main` via [#4](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/4) (`89bda28`). Closeout on [#5](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/5).
+
+- **Results / stats** — `final_recap` on completed matches; results UI shows final-round outcome, Honor awards and personal stats delta; profile nine stats, history (10), leaderboard.
+- **Playthroughs** — Shared `tests/e2e/play/helpers.ts`. B1+B2 rematch suite passed on chrome channel 157.0.8103.50 (B1: 4 rounds / 157 s; B2: 5 rounds / 168 s; stale B1 commands → 409; history+leaderboard checked). B3–B6 specs added; execution in progress.
+- **F12** — `tests/integration/f12.test.ts` dual 11-seat isolation with host transfer; local re-run exit 0.
+- **Docs** — `docs/release-report.md` started. How-to-play PDF at `/opt/cursor/artifacts/night-of-the-ninja-how-to-play.pdf` (artifact only).
+- **Blocked** — Hosted Auth `disable_signup` and hosted private Realtime need Supabase CLI verification code or Management API token. Physical F13 pending devices.
+
+#### Actual checks (closeout so far)
+
+| Command or case | Outcome |
+|---|---|
+| `pnpm lint`, `pnpm typecheck`, `pnpm test` | Exit 0 (176 unit) |
+| `pnpm test:play --grep "B1\|B2"` | Exit 0. 2 passed in 5.8 m |
+| `pnpm exec vitest … f12.test.ts stats.test.ts` | Exit 0. 2 passed |
+| B3–B6 | Specs on branch; full runs pending |
+| Hosted Auth hardening | Blocked on CLI login |
+| F13 | Pending physical devices |
+
