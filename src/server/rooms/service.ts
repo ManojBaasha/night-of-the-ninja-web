@@ -8,10 +8,12 @@ import {
   type RoomRow, type RoomTx,
 } from "./store";
 
-import { applyDeparture, leaveRoom, type MatchAdapter } from "./departure";
+import { applyDeparture, leaveRoom } from "./departure";
+import type { MatchAdapter } from "./match";
+import { applyGameplay, reopenRoom } from "./play";
 import { invalidateVotes, reconcilePresence, resetReadiness } from "./presence";
 
-export type { MatchAdapter } from "./departure";
+export type { MatchAdapter, MatchState } from "./match";
 
 const receiptLifetime = 24 * 60 * 60 * 1000;
 const futureClockSkew = 5 * 60 * 1000;
@@ -67,7 +69,7 @@ export function roomService(db: Sql, options: {
   }
 
   async function attachView(sql: RoomTx, actor: string, ack: RoomAck): Promise<RoomAck> {
-    const view = await projectRoom(sql, ack.roomId, actor, Boolean(adapter));
+    const view = await projectRoom(sql, ack.roomId, actor, adapter);
     return view ? { ...ack, view } : ack;
   }
 
@@ -155,10 +157,10 @@ export function roomService(db: Sql, options: {
     if (block || !adapter) throw new AuthResponseError(409, block ?? "START_UNAVAILABLE");
 
     const seats = shuffleSeats(members.map(({ userId }) => userId), indexBelow);
-    const { state, stepId } = adapter.initialize(seats);
+    const { state, stepId, entropyKey = null } = adapter.initialize(seats);
     const [match] = await sql<{ id: string }[]>`
-      insert into private.matches (room_id, rules_version, status, step_id, state)
-      values (${room.id}, ${adapter.rulesVersion}, 'live', ${stepId}, ${sql.json(state)})
+      insert into private.matches (room_id, rules_version, status, step_id, state, entropy_key)
+      values (${room.id}, ${adapter.rulesVersion}, 'live', ${stepId}, ${sql.json(state)}, ${entropyKey})
       returning id
     `;
     const rows = seats.map((userId, index) => ({ match_id: match.id, user_id: userId, seat_no: index + 1 }));
@@ -197,9 +199,13 @@ export function roomService(db: Sql, options: {
       if (!(await hasRoomSeat(sql, room, actor))) throw new AuthResponseError(403, "SEAT_UNAVAILABLE");
 
       return sql.savepoint(async (tx) => {
-        const simultaneous = input.kind === "READY" || input.kind === "RETIRE_VOTE" || input.kind === "ABANDON_VOTE";
+        // Gameplay is bound to its match and step, so roster churn elsewhere
+        // never invalidates a choice for the same input barrier.
+        const gameplay = input.kind === "CHOOSE" || input.kind === "CONTINUE";
+        const simultaneous = gameplay || input.kind === "READY" || input.kind === "RETIRE_VOTE" ||
+          input.kind === "ABANDON_VOTE";
         if (room.match_id !== input.matchId || stepId !== input.stepId ||
-            room.roster_epoch !== input.rosterEpoch || room.revision < input.expectedRevision ||
+            (!gameplay && room.roster_epoch !== input.rosterEpoch) || room.revision < input.expectedRevision ||
             (!simultaneous && room.revision !== input.expectedRevision)) {
           throw new AuthResponseError(409, "ROOM_CHANGED");
         }
@@ -210,6 +216,13 @@ export function roomService(db: Sql, options: {
             break;
           case "LEAVE":
             await leaveRoom(tx, room, actor);
+            break;
+          case "CHOOSE":
+          case "CONTINUE":
+            await applyGameplay(tx, room, actor, input, instant, adapter);
+            break;
+          case "REOPEN":
+            await reopenRoom(tx, room, actor);
             break;
           case "READY": {
             const [member] = await tx<{ connected: boolean }[]>`
@@ -224,8 +237,15 @@ export function roomService(db: Sql, options: {
             if (updated.length) await tx`update private.rooms set revision = revision + 1 where id = ${room.id}`;
             break;
           }
-          default:
+          case "FORFEIT":
+          case "RETIRE_VOTE":
+          case "ABANDON_VOTE":
             await applyDeparture(tx, room, actor, input, instant, adapter);
+            break;
+          default: {
+            const unreachable: never = input;
+            throw new Error(`Unhandled room command ${JSON.stringify(unreachable)}`);
+          }
         }
         return attachView(tx, actor, await recordReceipt(tx, actor, input.requestId, hash, room.id));
       });
@@ -249,7 +269,7 @@ export function roomService(db: Sql, options: {
 
   function view(actor: string, roomId: string) {
     return access(actor, roomId, async (sql) => {
-      const result = await projectRoom(sql, roomId, actor, Boolean(adapter));
+      const result = await projectRoom(sql, roomId, actor, adapter);
       if (!result) throw new AuthResponseError(403, "SEAT_UNAVAILABLE");
       return result;
     });

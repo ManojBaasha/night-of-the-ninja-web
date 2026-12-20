@@ -12,6 +12,7 @@ if (baseURL !== "http://127.0.0.1:3000" || supabaseUrl.origin !== "http://127.0.
 
 export default defineConfig({
   testDir: "./tests/e2e",
+  testIgnore: ["play/**"],
   workers: 1,
   retries: 0,
   timeout: 45000,

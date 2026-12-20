@@ -1,21 +1,21 @@
 # Implementation handoff
 
-Current state is milestone 3.1 complete, with a follow-up fix for signal timestamps on long-idle rooms. Accounts, private rooms and Realtime delivery pass Gates 1–3 against local Supabase. Milestones 4 and 5 are pending an original gameplay specification.
+Current state is milestone 5 complete on branch `cursor/milestone-5-private-play-5b44`. Gates 1–5 pass against local Supabase, the pure engine campaign and the production build, including B1 in four Chrome contexts through visible results. Physical-device checks remain pending. Milestone 6 (results UI and release checks, B2–B6) is next. Do not deploy.
 
 | Milestone | Deliverable | Entry condition |
 |---|---|---|
 | [1](prompts/01.md) | Accounts and app shell | Complete |
 | [2](prompts/02.md) | Private rooms and test adapter | Complete |
 | [3](prompts/03.md) | Realtime and reconnect | Complete |
-| [4](prompts/04.md) | Night of the Ninja reducer and projections | Gates 1–3 pass |
-| [5](prompts/05.md) | Private game integration | Gate 4 passes |
+| [4](prompts/04.md) | Night of the Ninja reducer and projections | Complete |
+| [5](prompts/05.md) | Private game integration | Complete |
 | [6](prompts/06.md) | Results UI and release checks | Gate 5 passes |
 
-Use [engine contract](docs/game.md), [private views](docs/visibility.md) and [scenario suite](docs/scenarios.md) as one specification. Preview can use the documented provisional manifest and V1 decisions. Before release verify Ninja multiplicities and Honor counts or record acceptance of the defaults. Review the permanent exit and ambiguous card rulings. Engine and full-match multiplayer tests remain scheduled for later milestones.
+Use [engine contract](docs/game.md), [private views](docs/visibility.md) and [scenario suite](docs/scenarios.md) as one specification. Preview can use the documented provisional manifest and V1 decisions. Before release verify Ninja multiplicities and Honor counts or record acceptance of the defaults. Review the permanent exit and ambiguous card rulings.
 
 ## Testing obligations
 
-Follow the [review checklist](docs/review-checkpoints.md). The implementing model runs [8,000 engine simulations](docs/simulation-testing.md) and [six complete browser matches](docs/browser-playthroughs.md), including a rematch, reconnects and an 11-player table. These are planned checks. No game has been built or played yet.
+Follow the [review checklist](docs/review-checkpoints.md). The implementing model ran [8,000 engine simulations](docs/simulation-testing.md) at Gate 4 and browser match B1 at Gate 5. The other five [complete browser matches](docs/browser-playthroughs.md), B2–B6, remain for Gate 6, including a rematch, reconnects and an 11-player table.
 
 ## Initial setup plan
 
@@ -161,4 +161,204 @@ The additive `20261219000400_signal_retry_bounds.sql` migration checks whether t
 | `pnpm test:e2e` | Exit 0. 21 passed, 0 failed, 0 skipped in 3.2 minutes against the production build and local Supabase. Used headless Chrome 158.0.8127.108. Repeated the 4-, 7- and 11-context lobbies, initial snapshot recovery, and authenticated and rotated-topic isolation. F7 deliberately invalidated the refresh token and logged the expected `refresh_token_not_found` error. |
 | Rapid readiness | First update reached the peer UI in 188 ms with acknowledgement in 79 ms. The second reached the peer UI in 518 ms with acknowledgement in 411 ms. |
 
-Prompts 04 and 05 require an exact digital recreation of the published game. Both milestones are pending an original gameplay specification. The 20 gameplay scenarios, private gameplay projections, scoring verification, 8,000 simulations, integrated recovery matrix and B1 terminal Chrome playthrough are unrun. Physical-device and hosted checks remain pending. No deployment.
+### 2026-12-19 · Milestone 4
+
+Implemented the pure Night of the Ninja reducer and projections under `src/game` on branch `cursor/milestone-4-game-engine-5b44`. No React, database or transport imports. Rules version `notn-core-v1-provisional`. Provisional inventory and V1 digital rulings from docs/game.md and docs/visibility.md are preserved as labeled. No hosted changes or purchases. No Milestone 5 UI or server wiring in this commit.
+
+- **Engine** — `src/game/{types,manifest,entropy,state,actions,context,effects,score,reduce,project,retire,invariants,index}.ts` provide `init`, `legalActions`, `apply`, `advanceUntilInput`, `viewFor` and checkpoint `retire`. Injected HMAC entropy persists its cursor with state. Discriminated choices cover PICK through CONTINUE. Automatic transitions reach the next input barrier or a terminal state without a fixed round count.
+- **Verification** — `tests/unit/game` covers Gate 4 scenarios D1–D3, T1–T6, K1–K5, S1–S6, projection cases P1–P4 and P7, independent scoring (no production `score.ts` oracle), retire paths and submission validation. `tests/sim` plus `pnpm test:sim` run 1,000 seeds × seats 4–11. Single-seed replay: `SIM_SEATS=7 SIM_SEED=123 pnpm test:sim`. Failing runs write under ignored `tmp/sim-failures/`.
+
+#### Actual checks
+
+Environment was Ubuntu 24.04 cloud VM, Node 22.24.0, pnpm 10.22.0, Docker 29.1.3 (fuse-overlayfs + iptables-legacy for nested networking), Supabase CLI 2.75.0 and headless Google Chrome 157.0.8103.50 via Playwright. Local stack had all five migrations applied, including `20261219000400_signal_retry_bounds.sql`. Private-only Realtime was enabled for the e2e suite.
+
+| Command or case | Actual outcome |
+|---|---|
+| `pnpm lint`, `pnpm typecheck`, `pnpm build` | Exit 0. |
+| `pnpm test` | Exit 0. 172 passed across 8 files (Gate 4 unit + prior unit suites). |
+| `pnpm test:sim` | Exit 0. 17 passed. **8,000 / 8,000** campaign completions, 0 stalled, 0 failed. Forfeit campaign voids every 4-seat departure and completes higher counts. |
+| First forfeit campaign (pre-fix) | Exit 1. One 4-seat seed completed because `forfeitAt` fell after the match ended. Tightened forfeit indexes to early draft/night and reran successfully. |
+| Simulation totals (seeds 0–999) | 4: 1000 ok, longest 9 rounds / 368 cmds, 5045 probes. 5: 1000, 8/397, 5811. 6: 1000, 7/426, 6971. 7: 1000, 7/503, 7868. 8: 1000, 7/540, 8725. 9: 1000, 7/556, 9755. 10: 1000, 6/604, 10568. 11: 1000, 7/762, 11854. |
+| Effect coverage (campaign) | Every required branch hit, including all ten playable effects, Mirror Monk and Martyr reactions, immediate/keep recovery, house/override/tie awards, shared and single victories, early night end and self-kills. |
+| `pnpm test:integration` | Exit 0. 18 passed, including the 26-day `signal_room_change` overflow regression. |
+| `pnpm test:e2e` | Exit 0. 21 passed, 0 failed, 0 skipped in 3.1 minutes. Replayed Gates 1–3 including 4/7/11-phone lobbies, F1, F2, F4, F7, P5–P6 and Gate 3.1 delivery regressions. F7 logged the expected `refresh_token_not_found`. Rapid readiness: 81 ms then 583 ms to peer UI. |
+
+#### Separate self-review
+
+Reviewed card and Honor conservation, exclusive zone placement, interruptible nested frames returning to parents, reaction prompts even with empty hands, Shapeshifter cover-on-either-choice, Grave Digger sample exclusivity, independent award recipients versus survivor ranks and Mastermind override, victory only after awards with shared places, projection allowlists (no entropy, discard faces, swap bits or foreign hands), and retire checkpoint restore versus recap preservation. Confirmed `src/game` has no React/DB/transport imports and fixtures stay under `tests/`. No new rule ambiguities were silently resolved; provisional Ninja multiplicities and Honor mix remain labeled for owner acceptance before claiming tabletop fidelity.
+
+Physical iOS Safari, Android Chrome and hosted Auth/HTTPS remain pending. Milestone 5 owns server REOPEN, results migration, `/play/[id]`, real Start, Gate 5 privacy/recovery matrix and B1 Chrome playthrough to a visible terminal state. No deployment.
+
+#### V1 readings to confirm (engine implementer)
+
+These follow existing V1 text; they are not new silent rulings. Owner or independent review should confirm before claiming tabletop fidelity:
+
+1. Seat order is the room service shuffle; the engine does not reshuffle seats.
+2. Thief may steal from a dead seat (exchanges may target the dead; kills still require living targets).
+3. Each minted reserve Honor batch is shuffled before draws.
+4. A recovered card from a past ordinary phase that is kept for later becomes expired.
+5. Spirit Merchant and Thief always present their follow-up prompt, offering only none when nothing else is legal.
+6. Public events name a Spirit Merchant’s target seat but not the inspected item.
+7. Token moves renew opaque handles so the transfer is public without exposing value.
+
+### 2026-12-20 · Milestone 5
+
+Implemented private game integration on branch `cursor/milestone-5-private-play-5b44`, from milestone 4 at `cursor/milestone-4-game-engine-5b44`. Commits run from `808d90a` to `079b00a`, and Gate 5 passed on `079b00a`. Rules version `notn-core-v1-provisional` is unchanged. No new rule ambiguities were resolved. No hosted changes, deployment or purchases.
+
+- **Results and finalization** — The additive `supabase/migrations/20261220000000_results.sql` adds `private.results`, keyed by `(match_id, user_id)`, with points, place, won, forfeited, rounds, survived, eliminations and `finished_at`, plus the docs/server.md history index. It also adds the match's `entropy_key` column, with a constraint that a finished match holds neither state nor key. The app role gets only select and insert on results and update of `entropy_key`. When the engine reports completion, `src/server/rooms/match.ts` writes all result rows in the command transaction, clears the private match JSON, marks the match completed and moves the room to results. The room revision increments once.
+- **Engine adapter and commands** — `src/server/game/adapter.ts` wraps `@/game` and stores a server-generated entropy key with the match. The key never reaches views, logs or signals. `src/lib/rooms.ts` and `src/lib/play.ts` add Zod schemas for CHOOSE, CONTINUE and REOPEN and for the projected `publicBoard.game`, `privateSelf` and `legalActions`. Views are built from `viewFor` through allowlists and never spread canonical state.
+- **Command rules** — `src/server/rooms/{play,service,store,departure}.ts` lock room then match. They validate `matchId` and `stepId`, apply the command and persist. Finalization happens once. Gameplay commands may carry an older revision when match and step match.
+  - Engine rejections map to STEP_CHANGED, CHOICE_LOCKED, CHOICE_INVALID, NOT_YOUR_TURN, ROOM_LOCKED or SEAT_UNAVAILABLE. Internal engine faults surface as a generic server error.
+  - REOPEN is host-only and valid only in results. It clears `match_id`, resets readiness and keeps results history.
+  - Production Start now uses the real adapter in `http.ts`. The test adapter remains in `tests/integration`. Realtime still carries only the revision.
+- **Phone table** — `src/app/play/[id]/page.tsx` (Node runtime, noindex) and `src/components/play-table.tsx` render the portrait table:
+  - The top bar shows round, phase, connection status and a muted-by-default sound toggle.
+  - Opponents sit clockwise from your left in an arc, or in a two-row grid above seven players.
+  - The center shows the instruction, cards in play, recap with Continue and recent events.
+  - Your own seat sits at the bottom. House, hand, Honor and observations stay covered until you tap Inspect. They cover again on Hide, at each new step and when the tab is backgrounded.
+  - Choices are labeled groups, including multi-select declarations with an explicit pass and the always-shown reaction prompt with pass. A sticky Confirm button repeats the selection.
+  - Results show "Match complete", the winners, final standings, the host's Back to lobby (REOPEN) and Leave.
+  - `src/lib/cards.ts` names cards from their IDs, so the client imports neither the engine nor the manifest.
+  - `src/components/{use-room-command.ts,room-departure.tsx}` share command envelopes, votes and confirmed Forfeit/Leave between lobby and table. The lobby enables Start and moves every phone to `/play/ID` when a match starts. Reconnection reuses the existing room connection.
+  - `src/app/styles.css` adds a warm neutral surface, navy text, teal primary and coral warnings, a card entrance animation, reduced-motion handling and 350 px adjustments. `next.config.ts` adds `/play` to the no-store paths.
+- **Tests** — The test code changed in these places:
+  - `tests/integration/{play.test.ts,support.ts}` add 17 real-engine cases. `vitest.integration.config.mts` runs the files serially.
+  - `tests/e2e/play/{b1,gate5}.spec.ts` and `playwright.play.config.ts` add `pnpm test:play` and `pnpm test:play:headed`. They run against local targets only.
+  - `playwright.config.ts` keeps them out of `pnpm test:e2e`.
+  - `tests/e2e/delivery.spec.ts` now expects Start enabled for the host only.
+  - README documents the commands, the `--grep` filter and `PLAY_DEBUG`.
+
+#### Actual checks
+
+The environment was an Ubuntu 24.04.5 cloud VM with Node 22.24.0, pnpm 10.22.0, Docker 29.1.3 and Supabase CLI 2.75.0. The local stack had all six migrations and private-only Realtime. Browsers were Google Chrome 157.0.8103.50 through the Playwright chrome channel, with independent portrait touch contexts. The table below is the final cumulative run on `079b00a` plus the uncommitted README and HANDOFF edits.
+
+| Command or case | Actual outcome |
+|---|---|
+| `pnpm exec supabase migration up --local` | Exit 0. Applied the results migration. |
+| `pnpm lint`, `pnpm typecheck` | Exit 0, no warnings. |
+| `pnpm test` | Exit 0. 172 passed across 8 files. |
+| `pnpm test:integration` | First cumulative run exit 1. All 35 tests passed, but Vitest reported 2 unhandled rejections from the P6 test, which created the denied calls before awaiting them. The fix makes the calls lazy. Rerun exit 0: 35 passed, 18 rooms and 17 play, with no unhandled errors. |
+| `pnpm build` | Exit 0. `/play/[id]` is dynamic. A scan of `.next/static` found no `honor-` IDs, entropy or stream fields, rules version or test adapter. |
+| `pnpm test:e2e` | Exit 0. 21 passed, 0 failed, 0 skipped in 3.3 minutes. Gates 1–3.1 replayed with Start enabled for the host only, plus fixture exclusion from built output. |
+| `pnpm test:play` | Exit 0. 4 passed in 3.5 minutes: B1 plus the Gate 5 browser cases F1, F2 and F6/F7/P5. |
+| `DISPLAY=:1 pnpm test:play:headed --grep B1` | Exit 0. 1 passed in 3.2 minutes with visible Chrome windows on the VM display. |
+
+Browser match rows, from the sanitized summaries in ignored `tmp/play-evidence/`:
+
+| Case | Commit | Browser | Viewports | Seats | Rounds | Duration | Terminal status | Winners agree | Result rows | Max points | Recovery |
+|---|---|---|---|---:|---:|---:|---|---|---:|---:|---|
+| B1 (headless) | `079b00a` | chrome 157.0.8103.50 | 320×568, 390×844, 430×932, 320×568 | 4 | 4 | 152 s | Results visible on 4/4 phones | Yes, 1 winner | 4 | 11 | No planned outage. 0 page errors, 0 failed writes |
+| B1 (headed) | `079b00a` | chrome 157.0.8103.50, `DISPLAY=:1` | same | 4 | 5 | 178 s | Results visible on 4/4 phones | Yes, 1 winner | 4 | 12 | No planned outage. 0 page errors, 0 failed writes |
+
+How B1 runs:
+
+- Players sign up through the UI. The host creates the room.
+- Seat 2 joins by code. Seat 3 joins by the copied share link. Seat 4 opens the invite signed out and goes through login and account creation.
+- Every roster and Ready badge is checked. Only the host sees Start, and it stays disabled until everyone is ready.
+- Each seat runs its own seeded decision loop, using only that phone's headings, labels and its own Inspect and Hide.
+- A read-only `postgres` observer compares outcomes after each commit.
+
+What B1 checked:
+
+- **Draft:** pick three then two, the first keep lands in hand, and the passed packet reaches the next seat. 16 transfers were checked headless and 20 headed.
+- **Results:** identical standings and winner sets on every phone. The database has one result row per participant, max ≥ 10, and the displayed winners equal the top-scoring set.
+- **Payloads:** 1,297 headless and 1,484 headed JSON, HTML, RSC and WebSocket payloads were scanned. None held the entropy key, the stream ID, any `honor-` ID or a canonical field. HTML and RSC shells held no room data.
+- **Per-seat packets:** at every pick-1 step, each seat's payload held exactly its own packet and its own House. That was 63 views headless and 78 headed.
+
+Branches exercised in the headless run:
+
+| Branch | Count |
+|---|---:|
+| Keep | 32 |
+| Declarations played | 17 |
+| Declarations passed | 55 |
+| Target | 16 |
+| Two players | 2 |
+| Swap | 2 |
+| Strike | 3 |
+| Recover | 1 |
+| Reaction prompts (all passed) | 8 |
+| Continue | 12 |
+| Inspect | 308 |
+| Hide | 247 |
+
+The headed run used a reaction twice and passed four times. The earlier passing run 5, on `d4a1582`, used one reaction.
+
+Gate 5 coverage with the real engine:
+
+| Case | Where | Outcome |
+|---|---|---|
+| Full match | Integration | 5 rounds, 79 steps. Every step had a racing second device (79 duplicates rejected), a replay after commit (79), and 11 stale-step rejections. Finalized once, then REOPEN. A guest REOPEN was denied. |
+| P1–P4, P7, P8 | Integration | Adversarial pairs passed. |
+| P6 | Integration | Passed: outsider and forfeited-seat denial on view, heartbeat, topic and command, plus topic rotation. |
+| P5 | Browser | Passed: cover on background, reload, expiry and resume, account switch, sign-out then Back/Forward. |
+| F1 | Browser, live match | Two signals dropped while three seats picked through the API. The heartbeat surfaced pick 2 within 19 s. Two socket disconnects each rejoined once, with no duplicate join. The next update arrived promptly. |
+| F2 | Browser, live match | A real snapshot request was held after another seat's pick. The phone confirmed, and the late older response did not replace the acknowledged "2 of 4 locked in". |
+| F3 | Integration | Replay acknowledged once. A changed body returned REQUEST_ID_REUSED. |
+| F4 | Integration | No transfer at 59 s. One successor by join order at 60 s. The live game was untouched and the returning host could still pick. |
+| F5 | Integration | Both orders. Reconnect-first invalidates the deciding vote and resumes the exact choice. Retirement-first denies the seat, rotates topic and step, and redeals round 1 pick 1 once. |
+| F6 | Integration and browser | Integration: every step re-read the exact pending choice. Browser: reload after a confirmed pick shows the kept card and no repeat prompt. |
+| F7 | Browser | Expired session, sign-in and Resume room restore the same seat. Two tabs picked different cards concurrently and got exactly one 200 and one 409, and the committed card was the 200 tab's. The account switch replaced the seat on both tabs. |
+| F8 | Integration | 11 seats, dispatch spread 0 ms, all commits within 75 ms. One transition, no lost picks. |
+| F9 | Integration | An interrupted final scoring transaction rolls back. The retry yields exactly one result set. |
+| F10 | Integration | 6→5 mid-round restores the unfinished round. 5→4 at recap keeps awards. 4→3 voids without results. |
+| F11 | Integration | Waits for every missing seat. A voter drop invalidates votes, and two seats retire atomically. An all-offline match is never abandoned automatically, and the sole returner can void it. |
+| F14 | Integration | After REOPEN, old-match commands are rejected, the new state is unaffected and old results are unchanged. |
+
+The F8 and full-match figures come from the console output of the earlier play-integration run saved in `tmp/play-evidence/integration-play.txt`. The default reporter of the cumulative run does not print them.
+
+#### First failures, fixes and reruns
+
+- **Integration, while writing**
+  - The test adapter lacked `apply` and `project`, so stubs were added.
+  - Observation narrowing failed typecheck.
+  - A guest REOPEN succeeded because hosting had moved during a deliberate absence. The test now re-reads the host.
+  - P2 compared deal observations across worlds with different user IDs. It now compares the target's observations per world.
+- **B1 run 1:** failed and then hung.
+  - The declaration bot never selected cards because "Confirm pass" was already enabled, and one `toBeHidden` wait failed.
+  - The other seat loops kept running until the 25-minute timeout, although the match itself reached results.
+  - Fixes: the selection pass always runs first, actions and navigations time out at 15 s, the first failure stops every seat loop, context closing is bounded, and errors are sanitized and tagged by seat.
+- **B1 run 2:** a strict-mode locator clash. The "You · seat 1" target option matched the seat heading, so the heading is now scoped to `.self-heading`.
+- **B1 run 3 and debug run:** Hide detached when the step changed and the tray auto-covered. Taps now tolerate an element that disappears, and Inspect returns nothing when Hide never appears.
+- **B1 run 4:** the standings comparison failed. The "(you)" marker followed a newline, and the winner's phone said "Winner: You" while others showed a username.
+  - The results line now names usernames on every phone, and normalization collapses whitespace first.
+  - The same review fixed "You attacks you" grammar.
+- **B1 run 5** passed on `d4a1582`. Then 4 rounds, 138 s, max 11, 4 rows, 1,219 payloads.
+- **Gate 5 browser:** the first run of F1, F2 and F6/F7/P5 passed 3/3.
+  - Before that run, F2 was redesigned. Firing an `online` event restarts the connection and blanks the table, so the case now holds the real snapshot triggered by another seat's pick.
+  - P5 Back/Forward and an all-tabs page-error check were then added. That case reran and passed 1/1.
+
+#### Separate self-review
+
+The implementing model made a counterexample pass. This was self-review.
+
+- **Locks and finalization:** checked actor → room → match lock order on every gameplay path. Finalization is reachable once per match under the match lock. Result rows and room status commit with the clearing of match JSON.
+- **Stale and replayed commands:** a stale `stepId` or `matchId` rolls back without changing state. A replayed receipt returns a freshly authorized view.
+- **What leaves the server:** views are built only from allowlisted projection fields. Errors carry codes only, and server logs carry fixed strings. The client imports neither `@/game` nor the manifest, and built static output holds no engine identifiers.
+- **Covering:** the tray covers on step change, backgrounding and session change.
+
+#### Pending
+
+- **Ending private totals versus displayed totals** — B1 checks that each phone's last private Honor total is at most its final points, not equal to them.
+  - The deciding round goes straight to completion with no recap step, so the last private view never shows that round's awards. The results screen shows only final points.
+  - An exact comparison needs the final round's awards on the results screen. That is the milestone 6 results UI. This is a presentation gap, not a rules change.
+- **Physical devices** — iOS Safari and Android Chrome, including F13 (call, lock and network handoff), are pending. Hosted Auth and HTTPS are pending.
+- **Milestone 6 cases** — F12, the two-room 11-seat isolation, and B2–B6 with the six-match rerun.
+- **Delivery latency** — B1 averaged about 2.5 s per step. That includes each bot's inspect, read and hide cycle on four phones. F1 confirmed private socket joins and signal delivery on a live match. Per-update latency was not measured at this milestone.
+
+No outstanding Gate 5 automated failures or scope decisions. Next is [milestone 6](prompts/06.md). Do not deploy.
+
+#### Independent re-verification (parent agent)
+
+Re-ran the cumulative automated gates on `8b2c5c6` against the same local Supabase stack (America/Los_Angeles evening of 2026-12-19):
+
+| Command | Outcome |
+|---|---|
+| `pnpm lint`, `pnpm typecheck`, `pnpm build` | Exit 0 |
+| `pnpm test` | Exit 0. 172 passed |
+| `pnpm test:integration` | Exit 0. 35 passed |
+| `pnpm test:e2e` | Exit 0. 21 passed in 3.1 minutes |
+| `pnpm test:play` | Exit 0. 4 passed in 3.0 minutes. B1: 4 seats, 3 rounds, 127 s, results on 4/4 phones, winner agreement, max 10, 4 result rows, 1008 payloads scanned, 0 page errors |
+| `SIM_SEATS=4 SIM_SEED=0 pnpm test:sim` | Exit 0 (smoke after M5) |
+
+Confirmed `private.results` exists, private-only Realtime remains enabled, and `src/server/game/adapter.ts` is `server-only`.

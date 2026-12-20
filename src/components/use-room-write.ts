@@ -8,7 +8,7 @@ const messages: Record<string, string> = {
   ALREADY_SEATED: "You already have a seat in another room.",
   ROOM_LOCKED: "This room is no longer open for that action.",
   ROOM_FULL: "All 11 seats are taken.",
-  ROOM_CHANGED: "The room changed. Refresh the lobby before trying again.",
+  ROOM_CHANGED: "The room changed. Check the current screen before trying again.",
   READY_UNAVAILABLE: "Your seat must be connected before you can get ready.",
   SEAT_UNAVAILABLE: "This seat is no longer available.",
   SIGN_IN_REQUIRED: "Your session ended. Sign in again to continue.",
@@ -18,6 +18,11 @@ const messages: Record<string, string> = {
   VOTE_TARGET_INVALID: "That player is no longer eligible for this vote.",
   DEPARTURE_UNAVAILABLE: "Couldn’t complete the departure. Try again.",
   REQUEST_TIME_INVALID: "Check your device clock, then refresh and try again.",
+  STEP_CHANGED: "The table moved on before your choice arrived. Check the current step.",
+  CHOICE_LOCKED: "Your choice for this step is already locked in.",
+  CHOICE_INVALID: "That choice isn’t available any more. Check the current options.",
+  NOT_YOUR_TURN: "It isn’t your turn to choose.",
+  HOST_REQUIRED: "Only the host can do that.",
 };
 
 export function newRoomRequest() {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { avatarSchema, invitationPath, usernameSchema } from "./identity";
+import { choiceSchema, privateSelfSchema, publicGameSchema, resultRowSchema } from "./play";
 
 export const inviteAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -48,10 +49,15 @@ export const roomCommandSchema = z.discriminatedUnion("kind", [
   commandEnvelope.extend({
     kind: z.literal("ABANDON_VOTE"), payload: z.strictObject({ yes: z.boolean() }),
   }),
+  commandEnvelope.extend({ kind: z.literal("CHOOSE"), payload: z.strictObject({ choice: choiceSchema }) }),
+  commandEnvelope.extend({ kind: z.literal("CONTINUE"), payload: emptyPayload }),
+  commandEnvelope.extend({ kind: z.literal("REOPEN"), payload: emptyPayload }),
 ]);
 
 export const roomStatusSchema = z.enum(["lobby", "playing", "results", "closed"]);
-const actionSchema = z.enum(["READY", "START", "LEAVE", "FORFEIT", "RETIRE_VOTE", "ABANDON_VOTE"]);
+const actionSchema = z.enum([
+  "READY", "START", "LEAVE", "FORFEIT", "RETIRE_VOTE", "ABANDON_VOTE", "CHOOSE", "CONTINUE", "REOPEN",
+]);
 const startBlockSchema = z.enum(["TOO_FEW", "OFFLINE", "UNREADY", "START_UNAVAILABLE"]);
 
 export const roomViewSchema = z.strictObject({
@@ -79,8 +85,10 @@ export const roomViewSchema = z.strictObject({
       targets: z.array(z.uuid()),
       votedFor: z.array(z.uuid()),
     }).nullable(),
+    game: publicGameSchema.nullable(),
+    results: z.array(resultRowSchema).nullable(),
   }),
-  privateSelf: z.null(),
+  privateSelf: privateSelfSchema.nullable(),
   legalActions: z.array(actionSchema),
 });
 

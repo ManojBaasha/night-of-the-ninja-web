@@ -3,13 +3,15 @@ import { roomIdSchema } from "@/lib/rooms";
 import { requireSession } from "@/server/auth/accounts";
 import { AuthResponseError } from "@/server/auth/http";
 import { database } from "@/server/db";
+import { nightAdapter } from "@/server/game/adapter";
 import { roomService } from "./service";
 import { publishRoomRevision } from "@/server/signals/publish";
 
+const adapter = nightAdapter();
+
 export function rooms() {
-  // Only the game integration wires a real match adapter.
   const sql = database();
-  return roomService(sql, { signal: (id, revision) => publishRoomRevision(sql, id, revision) });
+  return roomService(sql, { adapter, signal: (id, revision) => publishRoomRevision(sql, id, revision) });
 }
 
 export async function roomSession(request: Request) {
