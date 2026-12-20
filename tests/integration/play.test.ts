@@ -1044,12 +1044,12 @@ describe("Gate 5 recovery matrix and access with the real engine", () => {
     const outsider = (await actors(1))[0];
     const leaver = t.seats[0];
     const denied = (id: string) => [
-      t.service.view(id, t.roomId), t.service.heartbeat(id, t.roomId), t.service.topic(id, t.roomId),
+      () => t.service.view(id, t.roomId), () => t.service.heartbeat(id, t.roomId), () => t.service.topic(id, t.roomId),
     ];
-    for (const call of denied(outsider)) await expect(call).rejects.toMatchObject({ status: 403, code: "SEAT_UNAVAILABLE" });
+    for (const call of denied(outsider)) await expect(call()).rejects.toMatchObject({ status: 403, code: "SEAT_UNAVAILABLE" });
     const before = await t.service.view(leaver, t.roomId);
     await t.service.command(leaver, t.roomId, roomInput(t.clock, before, "FORFEIT"));
-    for (const call of denied(leaver)) await expect(call).rejects.toMatchObject({ status: 403, code: "SEAT_UNAVAILABLE" });
+    for (const call of denied(leaver)) await expect(call()).rejects.toMatchObject({ status: 403, code: "SEAT_UNAVAILABLE" });
     await expect(t.service.command(leaver, t.roomId,
       gameInput(t, before, { type: "PICK", cardId: before.privateSelf!.draft!.incoming[0] }))).rejects.toMatchObject({ status: 403 });
     const after = await t.service.view(t.seats[1], t.roomId);
