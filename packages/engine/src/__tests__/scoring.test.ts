@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+import { applyActionOrThrow, compareSurvivingHouseRanks } from '../index.js';
+import { createScriptedNightState } from './test-helpers.js';
+
+const L1 = { id: 'lotus-1', house: 'LOTUS' as const, rank: 1 };
+const L2 = { id: 'lotus-2', house: 'LOTUS' as const, rank: 2 };
+const L3 = { id: 'lotus-3', house: 'LOTUS' as const, rank: 3 };
+const C1 = { id: 'crane-1', house: 'CRANE' as const, rank: 1 };
+const C2 = { id: 'crane-2', house: 'CRANE' as const, rank: 2 };
+const C3 = { id: 'crane-3', house: 'CRANE' as const, rank: 3 };
+const RONIN = { id: 'ronin', house: 'RONIN' as const, rank: null };
+
+describe('House Reveal, Tiebreaks, Ronin, and End-of-Round Win Check', () => {
+  it('compares surviving House ranks correctly (Rulebook Page 4 examples)', () => {
+    expect(compareSurvivingHouseRanks([1], [2, 3, 4])).toBe('LOTUS');
+    expect(compareSurvivingHouseRanks([2, 4], [2, 3])).toBe('CRANE');
+    expect(compareSurvivingHouseRanks([2, 4], [2])).toBe('LOTUS');
+    expect(compareSurvivingHouseRanks([2], [2])).toBeNull();
+    expect(compareSurvivingHouseRanks([], [])).toBeNull();
+  });
+
+  it('awards all winning House members (dead or alive) plus surviving Ronin', () => {
+    let state = createScriptedNightState({
+      phase: 'NIGHT_SHINOBI',
+      players: [
+        { id: 'p1', house: L1, hand: [], alive: true },
+        { id: 'p2', house: L2, hand: [], alive: false },
+        { id: 'p3', house: C1, hand: [], alive: false },
+        { id: 'p4', house: C2, hand: [], alive: true },
+        { id: 'p5', house: RONIN, hand: [], alive: true },
+      ],
+    });
+
+    for (const pid of ['p1', 'p4', 'p5']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // PHASE_END -> HOUSE_REVEAL
+    expect(state.lastRoundSummary!.winningHouse).toBe('LOTUS');
+    expect(state.lastRoundSummary!.awardedPlayerIds).toEqual(['p1', 'p2', 'p5']);
+
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // HOUSE_REVEAL -> SCORING
+    expect(state.players.find((p) => p.id === 'p1')!.tokens).toHaveLength(1);
+    expect(state.players.find((p) => p.id === 'p2')!.tokens).toHaveLength(1);
+    expect(state.players.find((p) => p.id === 'p3')!.tokens).toHaveLength(0);
+    expect(state.players.find((p) => p.id === 'p4')!.tokens).toHaveLength(0);
+    expect(state.players.find((p) => p.id === 'p5')!.tokens).toHaveLength(1);
+  });
+
+  it('on a full tie, awards exactly 1 Honor token to each surviving player (including Ronin, no double-dip)', () => {
+    let state = createScriptedNightState({
+      phase: 'NIGHT_SHINOBI',
+      players: [
+        { id: 'p1', house: L1, hand: [], alive: false },
+        { id: 'p2', house: L2, hand: [], alive: true },
+        { id: 'p3', house: C1, hand: [], alive: false },
+        { id: 'p4', house: C2, hand: [], alive: true },
+        { id: 'p5', house: RONIN, hand: [], alive: true },
+      ],
+    });
+
+    for (const pid of ['p2', 'p4', 'p5']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // -> HOUSE_REVEAL
+    expect(state.lastRoundSummary!.winningHouse).toBeNull();
+    expect(state.lastRoundSummary!.isTotalTie).toBe(true);
+    expect(state.lastRoundSummary!.awardedPlayerIds).toEqual(['p2', 'p4', 'p5']);
+
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // -> SCORING
+    expect(state.players.find((p) => p.id === 'p5')!.tokens).toHaveLength(1);
+  });
+
+  it('picks the highest total when multiple players reach 10+ Honor, and shares victory on exact ties', () => {
+    // Highest score wins (12 beats 10)
+    let state = createScriptedNightState({
+      phase: 'NIGHT_SHINOBI',
+      players: [
+        { id: 'p1', house: L1, hand: [], tokenValues: [4, 4] }, // + token from bag
+        { id: 'p2', house: L2, hand: [], tokenValues: [4, 4, 2] }, // 10 + token
+        { id: 'p3', house: C1, hand: [], alive: false },
+        { id: 'p4', house: C2, hand: [], alive: true },
+      ],
+    });
+    // Force top two tokens to be 2 and 2 so p1 gets 10 and p2 gets 12
+    state.tokenBag = [
+      { id: 'forced-1', value: 2 },
+      { id: 'forced-2', value: 2 },
+    ];
+    for (const pid of ['p1', 'p2', 'p4']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // -> HOUSE_REVEAL
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // -> SCORING
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // -> GAME_OVER
+    expect(state.phase).toBe('GAME_OVER');
+    expect(state.winnerIds).toEqual(['p2']);
+
+    // Exact tie shares victory (both reach 11)
+    let tieState = createScriptedNightState({
+      phase: 'NIGHT_SHINOBI',
+      players: [
+        { id: 'p1', house: L1, hand: [], tokenValues: [4, 4] },
+        { id: 'p2', house: L2, hand: [], tokenValues: [4, 4] },
+        { id: 'p3', house: L3, hand: [], tokenValues: [2] },
+        { id: 'p4', house: C1, hand: [], alive: false },
+        { id: 'p5', house: C2, hand: [], alive: true },
+        { id: 'p6', house: C3, hand: [], alive: true },
+      ],
+    });
+    tieState.tokenBag = [
+      { id: 'f1', value: 3 },
+      { id: 'f2', value: 3 },
+      { id: 'f3', value: 2 },
+    ];
+    for (const pid of ['p1', 'p2', 'p3', 'p5', 'p6']) {
+      tieState = applyActionOrThrow(tieState, {
+        type: 'DECLARE_PHASE_CARDS',
+        playerId: pid,
+        cardIds: [],
+      });
+    }
+    tieState = applyActionOrThrow(tieState, { type: 'ADVANCE_TIMEOUT' });
+    tieState = applyActionOrThrow(tieState, { type: 'ADVANCE_TIMEOUT' });
+    tieState = applyActionOrThrow(tieState, { type: 'ADVANCE_TIMEOUT' });
+    expect(tieState.phase).toBe('GAME_OVER');
+    expect(tieState.winnerIds).toEqual(['p1', 'p2']);
+  });
+});

@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+import { applyAction, applyActionOrThrow, deepClone } from '../index.js';
+import { createStartedGame } from './test-helpers.js';
+
+describe('Round Setup and Simultaneous Ninja Draft', () => {
+  it.each([4, 7, 11])(
+    'deals Houses, passes remaining 2 cards left, discards 1, and sets aside extras (%i players)',
+    (count) => {
+      let state = createStartedGame(count, 100 + count);
+      expect(state.phase).toBe('HOUSE_VIEW');
+      expect(state.round?.setAside).toHaveLength(33 - count * 3);
+
+      // Every player marks ready
+      for (const p of state.players) {
+        expect(p.houseCard).not.toBeNull();
+        expect(p.seenHouseCard).toEqual(p.houseCard);
+        state = applyActionOrThrow(state, { type: 'READY_HOUSE_VIEW', playerId: p.id });
+      }
+      expect(state.phase).toBe('DRAFT_PICK_1');
+
+      // Snapshot initial packs to verify passing to the left (seat (i + 1) % n)
+      const initialPacks = deepClone(state.round!.draftPacks);
+      const chosenPass1: Record<string, string> = {};
+
+      for (const p of state.players) {
+        const pack = initialPacks[p.id]!;
+        expect(pack).toHaveLength(3);
+        chosenPass1[p.id] = pack[0]!.id;
+        state = applyActionOrThrow(state, {
+          type: 'DRAFT_PICK',
+          playerId: p.id,
+          cardId: pack[0]!.id,
+        });
+      }
+
+      expect(state.phase).toBe('DRAFT_PICK_2');
+
+      // Verify each player received the 2 unpicked cards from their right neighbor
+      for (let i = 0; i < count; i++) {
+        const player = state.players[i]!;
+        const rightNeighbor = state.players[(i - 1 + count) % count]!;
+        const expectedPassedIds = initialPacks[rightNeighbor.id]!
+          .slice(1)
+          .map((c) => c.id);
+        expect(state.round!.draftPacks[player.id]!.map((c) => c.id)).toEqual(
+          expectedPassedIds,
+        );
+        expect(player.hand.map((c) => c.id)).toEqual([chosenPass1[player.id]]);
+      }
+
+      // Pick 2 of 2 -> discard final card -> enter NIGHT_SPY (ANNOUNCE beat)
+      const expectedDiscards: string[] = [];
+      for (const p of state.players) {
+        const pack = state.round!.draftPacks[p.id]!;
+        expect(pack).toHaveLength(2);
+        expectedDiscards.push(pack[1]!.id);
+        state = applyActionOrThrow(state, {
+          type: 'DRAFT_PICK',
+          playerId: p.id,
+          cardId: pack[0]!.id,
+        });
+      }
+
+      expect(state.phase).toBe('NIGHT_SPY');
+      expect(state.round!.nightStep).toBe('ANNOUNCE');
+      expect(state.round!.discard.map((c) => c.id)).toEqual(expectedDiscards);
+      for (const p of state.players) {
+        expect(p.hand).toHaveLength(2);
+      }
+    },
+  );
+
+  it('rejects picking a card not in your draft pack or double-picking', () => {
+    let state = createStartedGame(4, 77);
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // HOUSE_VIEW -> DRAFT_PICK_1
+    const p1Pack = state.round!.draftPacks['p1']!;
+    const p2Pack = state.round!.draftPacks['p2']!;
+
+    const bad = applyAction(state, {
+      type: 'DRAFT_PICK',
+      playerId: 'p1',
+      cardId: p2Pack[0]!.id,
+    });
+    expect(bad.ok).toBe(false);
+
+    state = applyActionOrThrow(state, {
+      type: 'DRAFT_PICK',
+      playerId: 'p1',
+      cardId: p1Pack[0]!.id,
+    });
+    const dup = applyAction(state, {
+      type: 'DRAFT_PICK',
+      playerId: 'p1',
+      cardId: p1Pack[1]!.id,
+    });
+    expect(dup.ok).toBe(false);
+  });
+
+  it('auto-picks cleanly on draft timeout without stalling', () => {
+    let state = createStartedGame(5, 88);
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // -> DRAFT_PICK_1
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // -> DRAFT_PICK_2
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // -> NIGHT_SPY
+    expect(state.phase).toBe('NIGHT_SPY');
+    expect(state.round!.discard).toHaveLength(5);
+    for (const p of state.players) {
+      expect(p.hand).toHaveLength(2);
+    }
+  });
+});

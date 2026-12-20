@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyAction,
+  applyActionOrThrow,
+  projectStateForPlayer,
+} from '../index.js';
+import { createScriptedNightState, createStartedGame } from './test-helpers.js';
+
+const L1 = { id: 'lotus-1', house: 'LOTUS' as const, rank: 1 };
+const L2 = { id: 'lotus-2', house: 'LOTUS' as const, rank: 2 };
+const C1 = { id: 'crane-1', house: 'CRANE' as const, rank: 1 };
+const C2 = { id: 'crane-2', house: 'CRANE' as const, rank: 2 };
+
+describe('No-Tell Timing and Fixed Phase Beats', () => {
+  it('never skips a Night phase instantly even when nobody holds a matching card', () => {
+    let state = createStartedGame(4, 10);
+    // Fast-forward through HOUSE_VIEW and Draft via timeouts
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // -> DRAFT_PICK_1
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // -> DRAFT_PICK_2
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // -> NIGHT_SPY (ANNOUNCE)
+
+    // Strip all Spy cards from everyone's hand
+    for (const p of state.players) {
+      p.hand = [];
+    }
+
+    // Must start on ANNOUNCE fixed beat
+    expect(state.phase).toBe('NIGHT_SPY');
+    expect(state.round!.nightStep).toBe('ANNOUNCE');
+    expect(projectStateForPlayer(state, 'p1').prompt).toEqual({
+      kind: 'PHASE_BEAT',
+      beat: 'ANNOUNCE',
+    });
+
+    // Advance beat -> DECLARE (every living player prompted even with 0 Spies!)
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' });
+    expect(state.round!.nightStep).toBe('DECLARE');
+    for (const p of state.players) {
+      const prompt = projectStateForPlayer(state, p.id).prompt;
+      expect(prompt).toEqual({
+        kind: 'DECLARE_PHASE',
+        canAct: true,
+        alreadyDeclared: false,
+        matchingCardIds: [],
+      });
+    }
+
+    // After 3 players pass, phase MUST STILL wait for player 4
+    for (const pid of ['p1', 'p2', 'p3']) {
+      state = applyActionOrThrow(state, {
+        type: 'DECLARE_PHASE_CARDS',
+        playerId: pid,
+        cardIds: [],
+      });
+    }
+    expect(state.round!.nightStep).toBe('DECLARE');
+
+    // Player 4 passes -> enters PHASE_END fixed beat (NEVER skips straight to NIGHT_MYSTIC)
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p4',
+      cardIds: [],
+    });
+    expect(state.phase).toBe('NIGHT_SPY');
+    expect(state.round!.nightStep).toBe('PHASE_END');
+
+    // Only after PHASE_END beat advances does NIGHT_MYSTIC begin on ANNOUNCE
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' });
+    expect(state.phase).toBe('NIGHT_MYSTIC');
+    expect(state.round!.nightStep).toBe('ANNOUNCE');
+  });
+
+  it('opens the exact same REACT window for a kill target WITHOUT Mirror Monk or Martyr', () => {
+    let state = createScriptedNightState({
+      phase: 'NIGHT_BLIND_ASSASSIN',
+      players: [
+        { id: 'p1', house: L1, hand: ['blind_assassin-1'] },
+        { id: 'p2', house: C1, hand: ['spy-1'] }, // NO reaction card!
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+    });
+
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['blind_assassin-1'],
+    });
+    for (const pid of ['p2', 'p3', 'p4']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p2' });
+
+    // Reaction window MUST open even though p2 has NO reaction card
+    expect(state.round!.nightStep).toBe('REACT');
+    expect(state.players.find((p) => p.id === 'p2')!.alive).toBe(true);
+
+    // Target sees REACT_TO_KILL with empty playableReactionCardIds
+    expect(projectStateForPlayer(state, 'p2').prompt).toEqual({
+      kind: 'REACT_TO_KILL',
+      attackerId: 'p1',
+      sourceCardKind: 'BLIND_ASSASSIN',
+      playableReactionCardIds: [],
+    });
+
+    // Bystanders see identical WAITING_FOR_REACTION (no leak!)
+    expect(projectStateForPlayer(state, 'p3').prompt).toEqual({
+      kind: 'WAITING_FOR_REACTION',
+      attackerId: 'p1',
+      targetId: 'p2',
+      sourceCardKind: 'BLIND_ASSASSIN',
+    });
+
+    // Timeout or passing null resolves the kill cleanly
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' });
+    expect(state.players.find((p) => p.id === 'p2')!.alive).toBe(false);
+    expect(state.round!.nightStep).toBe('PHASE_END');
+  });
+
+  it('supports host pause/resume and blocks timeout advancement while paused', () => {
+    let state = createStartedGame(4, 12);
+    // Non-host cannot pause
+    expect(applyAction(state, { type: 'TOGGLE_PAUSE', playerId: 'p2' }).ok).toBe(false);
+
+    state = applyActionOrThrow(state, { type: 'TOGGLE_PAUSE', playerId: 'p1' }, 5_000);
+    expect(state.paused).toBe(true);
+    expect(state.deadline).toBeNull();
+
+    // Timeout rejected while paused
+    expect(applyAction(state, { type: 'ADVANCE_TIMEOUT' }, 50_000).ok).toBe(false);
+
+    // Resume restores remaining deadline
+    state = applyActionOrThrow(state, { type: 'TOGGLE_PAUSE', playerId: 'p1' }, 50_000);
+    expect(state.paused).toBe(false);
+    expect(state.deadline).not.toBeNull();
+  });
+});

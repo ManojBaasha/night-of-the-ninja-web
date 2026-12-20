@@ -1,0 +1,204 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyActionOrThrow,
+  projectStateForPlayer,
+  type GameState,
+} from '../index.js';
+import { createStartedGame, pickRandomBotActionFromViews } from './test-helpers.js';
+
+function assertEq(actual: unknown, expected: unknown, msg: string): void {
+  if (actual !== expected) {
+    throw new Error(`${msg}: expected ${String(expected)}, got ${String(actual)}`);
+  }
+}
+
+function assertDeepEq(actual: unknown, expected: unknown, msg: string): void {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw new Error(`${msg}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+  }
+}
+
+/**
+ * Exhaustively verifies that `projectStateForPlayer(state, viewerId)` NEVER leaks:
+ * 1. Any other player's unrevealed House card
+ * 2. Any other player's unplayed Ninja card (unless legitimately peeked via Mystic)
+ * 3. Any opaque Honor token IDs or opponent Honor token values (before GAME_OVER)
+ * 4. Any discard card (except active Grave Digger's offeredCards), setAside card, or other player's draftPack
+ * 5. A player's own post-Shapeshifter houseCard via seenHouseCard
+ * 6. Any private log entry not addressed to viewerId
+ */
+function assertNoLeaksForViewer(state: GameState, viewerId: string | null): void {
+  const view = projectStateForPlayer(state, viewerId);
+  const round = state.round;
+  const isGameOver = state.phase === 'GAME_OVER';
+
+  // 1. Token IDs must NEVER appear anywhere in the serialized view (excluding log, checked below)
+  const { log: viewLog, ...viewWithoutLog } = view;
+  const serialized = JSON.stringify(viewWithoutLog);
+  if (serialized.includes('"tok-') || serialized.includes('"extra-tok-')) {
+    throw new Error(`Leaked opaque token ID to viewer=${String(viewerId)}`);
+  }
+
+  // 2. Public player records must never leak unrevealed Houses or pre-GameOver token values
+  for (let i = 0; i < state.players.length; i++) {
+    const p = state.players[i]!;
+    const pub = view.players[i]!;
+    if (!p.houseRevealed) {
+      assertEq(pub.revealedHouse, null, `Unrevealed house leaked for ${p.id}`);
+    } else {
+      assertDeepEq(pub.revealedHouse, p.houseCard, `Revealed house mismatch for ${p.id}`);
+    }
+    if (!isGameOver) {
+      assertEq(pub.finalTokens, null, `Pre-game-over finalTokens leaked for ${p.id}`);
+      assertEq(pub.finalScore, null, `Pre-game-over finalScore leaked for ${p.id}`);
+    }
+  }
+
+  // 3. Self view invariants (including Shapeshifter amnesia)
+  if (viewerId === null) {
+    assertEq(view.self, null, 'Spectator should have self === null');
+  } else {
+    const me = state.players.find((p) => p.id === viewerId)!;
+    if (!view.self) throw new Error(`Missing self view for ${viewerId}`);
+    // Must show seenHouseCard, NEVER silently leak post-Shapeshifter houseCard
+    assertDeepEq(
+      view.self.seenHouseCard,
+      me.seenHouseCard,
+      `seenHouseCard mismatch (possible Shapeshifter leak) for ${viewerId}`,
+    );
+  }
+
+  // 4. Prompt must NEVER expose secret peeks to non-actors
+  if (round?.pendingAction && viewerId !== round.pendingAction.actorId) {
+    assertDeepEq(
+      view.prompt,
+      {
+        kind: 'WAITING_FOR_ACTION',
+        actorId: round.pendingAction.actorId,
+        cardKind: round.pendingAction.card.kind,
+      },
+      `Secret action prompt leaked to non-actor ${String(viewerId)}`,
+    );
+  }
+  if (round?.pendingReaction && viewerId !== round.pendingReaction.targetId) {
+    assertDeepEq(
+      view.prompt,
+      {
+        kind: 'WAITING_FOR_REACTION',
+        attackerId: round.pendingReaction.attackerId,
+        targetId: round.pendingReaction.targetId,
+        sourceCardKind: round.pendingReaction.sourceCardKind,
+      },
+      `Secret reaction prompt leaked to non-target ${String(viewerId)}`,
+    );
+  }
+
+  // 5. Private log entries strictly scoped to viewerId (and never embed raw opaque token IDs)
+  let expectedCount = 0;
+  for (const e of state.log) {
+    const allowed =
+      e.visibility === 'PUBLIC' ||
+      (viewerId !== null && e.visibility.only.includes(viewerId));
+    if (allowed) {
+      const projected = viewLog[expectedCount++];
+      if (!projected || projected.id !== e.id) {
+        throw new Error(`Log projection mismatch at ${e.id} for viewer=${String(viewerId)}`);
+      }
+      if (viewerId === null && projected.isPrivate) {
+        throw new Error(`Private log entry ${e.id} leaked to spectator`);
+      }
+      if (projected.text.includes('tok-')) {
+        throw new Error(`Opaque token ID leaked in log text: ${projected.text}`);
+      }
+    }
+  }
+  assertEq(viewLog.length, expectedCount, `Extra log entries leaked to ${String(viewerId)}`);
+
+  // 6. Card IDs that viewer is NOT allowed to know must not appear anywhere in the view
+  if (round) {
+    const allowedCardIds = new Set<string>();
+    for (const rec of round.playedCards) {
+      allowedCardIds.add(rec.card.id);
+    }
+    if (viewerId !== null) {
+      const me = state.players.find((p) => p.id === viewerId)!;
+      for (const c of me.hand) allowedCardIds.add(c.id);
+      for (const c of round.draftPacks[viewerId] ?? []) allowedCardIds.add(c.id);
+      for (const k of me.knowledge) {
+        if (k.kind === 'MYSTIC_PEEK' && k.ninjaCard) {
+          allowedCardIds.add(k.ninjaCard.id);
+        }
+        if (k.kind === 'GRAVE_DIGGER_PICK') {
+          allowedCardIds.add(k.pickedCard.id);
+        }
+      }
+      if (
+        round.pendingAction?.kind === 'GRAVE_DIGGER_PICK' &&
+        round.pendingAction.actorId === viewerId
+      ) {
+        for (const c of round.pendingAction.offeredCards) {
+          allowedCardIds.add(c.id);
+        }
+      }
+    }
+
+    const checkSecretCard = (cardId: string, source: string) => {
+      if (!allowedCardIds.has(cardId) && serialized.includes(`"${cardId}"`)) {
+        throw new Error(
+          `Secret card "${cardId}" (${source}) leaked to viewer=${String(viewerId)} in phase=${state.phase}`,
+        );
+      }
+    };
+
+    for (const p of state.players) {
+      if (p.id !== viewerId) {
+        for (const c of p.hand) checkSecretCard(c.id, `${p.id}.hand`);
+      }
+    }
+    for (const [pid, pack] of Object.entries(round.draftPacks)) {
+      if (pid !== viewerId) {
+        for (const c of pack) checkSecretCard(c.id, `${pid}.draftPack`);
+      }
+    }
+    for (const c of round.discard) checkSecretCard(c.id, 'discard');
+    for (const c of round.setAside) checkSecretCard(c.id, 'setAside');
+  }
+}
+
+describe('Hidden-Information Zero-Leak Audit', () => {
+  it('never leaks any secret House, hand, discard, setAside, token, or private log across 120 full games (4-11 players)', () => {
+    const totalGames = 120;
+    let totalStatesChecked = 0;
+
+    for (let g = 0; g < totalGames; g++) {
+      const playerCount = 4 + (g % 8); // 4..11 players
+      let state = createStartedGame(playerCount, 10_000 + g);
+      let botSeed = 50_000 + g * 17;
+      let steps = 0;
+
+      while (state.phase !== 'GAME_OVER') {
+        expect(steps).toBeLessThan(1_500);
+
+        // Check every player's projected view AND spectator view at EVERY state transition
+        for (const p of state.players) {
+          assertNoLeaksForViewer(state, p.id);
+        }
+        assertNoLeaksForViewer(state, null);
+        totalStatesChecked++;
+
+        const { action, nextSeed } = pickRandomBotActionFromViews(state, botSeed, 0.04);
+        botSeed = nextSeed;
+        state = applyActionOrThrow(state, action, 100_000 + steps * 100);
+        steps++;
+      }
+
+      // Final GAME_OVER check
+      for (const p of state.players) {
+        assertNoLeaksForViewer(state, p.id);
+      }
+      assertNoLeaksForViewer(state, null);
+    }
+
+    expect(totalStatesChecked).toBeGreaterThan(5_000);
+  });
+});

@@ -1,0 +1,515 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyAction,
+  applyActionOrThrow,
+  projectStateForPlayer,
+} from '../index.js';
+import { createScriptedNightState } from './test-helpers.js';
+
+const L1 = { id: 'lotus-1', house: 'LOTUS' as const, rank: 1 };
+const L2 = { id: 'lotus-2', house: 'LOTUS' as const, rank: 2 };
+const C1 = { id: 'crane-1', house: 'CRANE' as const, rank: 1 };
+const C2 = { id: 'crane-2', house: 'CRANE' as const, rank: 2 };
+const RONIN = { id: 'ronin', house: 'RONIN' as const, rank: null };
+
+describe('All 13 Ninja Cards and Special Interactions', () => {
+  it('Spy resolves in strict numerical order (1->6) and supports playing BOTH drafted Spies in one phase', () => {
+    let state = createScriptedNightState({
+      phase: 'NIGHT_SPY',
+      players: [
+        { id: 'p1', house: L1, hand: ['spy-5', 'spy-1'] },
+        { id: 'p2', house: C1, hand: ['spy-2', 'shinobi-1'] },
+        { id: 'p3', house: L2, hand: ['mystic-1', 'mystic-2'] },
+        { id: 'p4', house: C2, hand: ['blind_assassin-1', 'martyr-c1'] },
+      ],
+    });
+
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['spy-5', 'spy-1'],
+    });
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p2',
+      cardIds: ['spy-2'],
+    });
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p3',
+      cardIds: [],
+    });
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p4',
+      cardIds: [],
+    });
+
+    // Order must be spy-1 (p1) -> spy-2 (p2) -> spy-5 (p1)
+    expect(state.round!.pendingAction?.actorId).toBe('p1');
+    expect(state.round!.pendingAction?.card.id).toBe('spy-1');
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p2' });
+
+    expect(state.round!.pendingAction?.actorId).toBe('p2');
+    expect(state.round!.pendingAction?.card.id).toBe('spy-2');
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p2', targetId: 'p3' });
+
+    expect(state.round!.pendingAction?.actorId).toBe('p1');
+    expect(state.round!.pendingAction?.card.id).toBe('spy-5');
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p4' });
+
+    expect(state.round!.nightStep).toBe('PHASE_END');
+
+    const p1View = projectStateForPlayer(state, 'p1');
+    expect(p1View.self!.knowledge).toHaveLength(2);
+    expect(p1View.self!.knowledge[0]).toMatchObject({ kind: 'SPY_PEEK', targetId: 'p2', houseCard: C1 });
+    expect(p1View.self!.knowledge[1]).toMatchObject({ kind: 'SPY_PEEK', targetId: 'p4', houseCard: C2 });
+  });
+
+  it('Mystic peeks at target House AND one random unplayed Ninja card (or null if hand is empty)', () => {
+    let state = createScriptedNightState({
+      phase: 'NIGHT_MYSTIC',
+      players: [
+        { id: 'p1', house: L1, hand: ['mystic-1', 'mystic-3'] },
+        { id: 'p2', house: C1, hand: ['shinobi-4'] },
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C2, hand: ['spy-1'] },
+      ],
+    });
+
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['mystic-1', 'mystic-3'],
+    });
+    for (const pid of ['p2', 'p3', 'p4']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+
+    // mystic-1 targets p2 (has shinobi-4)
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p2' });
+    // mystic-3 targets p3 (empty hand)
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p3' });
+
+    const p1Knowledge = projectStateForPlayer(state, 'p1').self!.knowledge;
+    expect(p1Knowledge[0]).toMatchObject({
+      kind: 'MYSTIC_PEEK',
+      targetId: 'p2',
+      houseCard: C1,
+      ninjaCard: { id: 'shinobi-4' },
+    });
+    expect(p1Knowledge[1]).toMatchObject({
+      kind: 'MYSTIC_PEEK',
+      targetId: 'p3',
+      houseCard: L2,
+      ninjaCard: null,
+    });
+  });
+
+  it('Shapeshifter (Trickster #1) secretly swaps Houses without updating targets seenHouseCard', () => {
+    let state = createScriptedNightState({
+      phase: 'NIGHT_TRICKSTER',
+      players: [
+        { id: 'p1', house: L1, hand: ['shapeshifter-1'] },
+        { id: 'p2', house: C1, hand: [] },
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+    });
+
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['shapeshifter-1'],
+    });
+    for (const pid of ['p2', 'p3', 'p4']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+
+    state = applyActionOrThrow(state, {
+      type: 'SELECT_TWO_TARGETS',
+      playerId: 'p1',
+      targetAId: 'p2',
+      targetBId: 'p3',
+    });
+
+    // Only p1 sees the peeked Houses
+    expect(projectStateForPlayer(state, 'p1').prompt).toMatchObject({
+      kind: 'DECIDE_SWAP',
+      houseA: C1,
+      houseB: L2,
+    });
+    expect(projectStateForPlayer(state, 'p2').prompt).toEqual({
+      kind: 'WAITING_FOR_ACTION',
+      actorId: 'p1',
+      cardKind: 'SHAPESHIFTER',
+    });
+
+    state = applyActionOrThrow(state, {
+      type: 'SHAPESHIFTER_DECIDE',
+      playerId: 'p1',
+      swap: true,
+    });
+
+    // Server truth swapped p2 <-> p3
+    expect(state.players.find((p) => p.id === 'p2')!.houseCard).toEqual(L2);
+    expect(state.players.find((p) => p.id === 'p3')!.houseCard).toEqual(C1);
+
+    // Client views STILL show their originally seen House cards (no peeking at new House!)
+    expect(projectStateForPlayer(state, 'p2').self!.seenHouseCard).toEqual(C1);
+    expect(projectStateForPlayer(state, 'p3').self!.seenHouseCard).toEqual(L2);
+    expect(projectStateForPlayer(state, 'p2').self!.shapeshifterActedThisRound).toBe(true);
+  });
+
+  it('Grave Digger (Trickster #2) can play a discarded card immediately (including kill + reaction) OR keep it for later, and rejects playing reactions immediately', () => {
+    // Case A: Play Blind Assassin immediately -> opens REACT window!
+    let state = createScriptedNightState({
+      phase: 'NIGHT_TRICKSTER',
+      players: [
+        { id: 'p1', house: L1, hand: ['grave_digger-2'] },
+        { id: 'p2', house: C1, hand: ['mirror_monk-c1'] },
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+      discardIds: ['blind_assassin-3', 'martyr-c1'],
+    });
+
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['grave_digger-2'],
+    });
+    for (const pid of ['p2', 'p3', 'p4']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+
+    // Cannot play Martyr immediately
+    const badPlay = applyAction(state, {
+      type: 'GRAVE_DIGGER_PICK',
+      playerId: 'p1',
+      cardId: 'martyr-c1',
+      playImmediately: true,
+    });
+    expect(badPlay.ok).toBe(false);
+
+    // Play Blind Assassin immediately!
+    state = applyActionOrThrow(state, {
+      type: 'GRAVE_DIGGER_PICK',
+      playerId: 'p1',
+      cardId: 'blind_assassin-3',
+      playImmediately: true,
+    });
+    // Unpicked Martyr returned to discard
+    expect(state.round!.discard.map((c) => c.id)).toEqual(['martyr-c1']);
+    expect(state.round!.pendingAction).toMatchObject({
+      kind: 'PICK_TARGET',
+      actorId: 'p1',
+      cardKind: 'BLIND_ASSASSIN',
+    });
+
+    // Target p2 -> opens REACT -> p2 plays Mirror Monk -> p1 dies!
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p2' });
+    expect(state.round!.nightStep).toBe('REACT');
+    state = applyActionOrThrow(state, {
+      type: 'REACT_TO_KILL',
+      playerId: 'p2',
+      cardId: 'mirror_monk-c1',
+    });
+    expect(state.players.find((p) => p.id === 'p1')!.alive).toBe(false);
+    expect(state.players.find((p) => p.id === 'p2')!.alive).toBe(true);
+
+    // Case B: Keep Mastermind for later
+    let state2 = createScriptedNightState({
+      phase: 'NIGHT_TRICKSTER',
+      players: [
+        { id: 'p1', house: L1, hand: ['grave_digger-2'] },
+        { id: 'p2', house: C1, hand: [] },
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+      discardIds: ['mastermind-c1', 'spy-1'],
+    });
+    state2 = applyActionOrThrow(state2, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['grave_digger-2'],
+    });
+    for (const pid of ['p2', 'p3', 'p4']) {
+      state2 = applyActionOrThrow(state2, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+    state2 = applyActionOrThrow(state2, {
+      type: 'GRAVE_DIGGER_PICK',
+      playerId: 'p1',
+      cardId: 'mastermind-c1',
+      playImmediately: false,
+    });
+    expect(state2.players.find((p) => p.id === 'p1')!.hand.map((c) => c.id)).toContain(
+      'mastermind-c1',
+    );
+    expect(state2.round!.discard.map((c) => c.id)).toEqual(['spy-1']);
+  });
+
+  it('Troublemaker (Trickster #3) peeks and optionally reveals target House publicly', () => {
+    let state = createScriptedNightState({
+      phase: 'NIGHT_TRICKSTER',
+      players: [
+        { id: 'p1', house: L1, hand: ['troublemaker-3'] },
+        { id: 'p2', house: C1, hand: [] },
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+    });
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['troublemaker-3'],
+    });
+    for (const pid of ['p2', 'p3', 'p4']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p2' });
+    state = applyActionOrThrow(state, { type: 'TROUBLEMAKER_DECIDE', playerId: 'p1', reveal: true });
+
+    // Every player (even p4) now sees p2's revealed House
+    const p4View = projectStateForPlayer(state, 'p4');
+    expect(p4View.players.find((p) => p.id === 'p2')!.revealedHouse).toEqual(C1);
+  });
+
+  it('Spirit Merchant (Trickster #4) can peek a token and swap a DIFFERENT token per FAQ', () => {
+    let state = createScriptedNightState({
+      phase: 'NIGHT_TRICKSTER',
+      players: [
+        { id: 'p1', house: L1, hand: ['spirit_merchant-4'], tokenValues: [2] },
+        { id: 'p2', house: C1, hand: [], tokenValues: [3, 4] },
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+    });
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['spirit_merchant-4'],
+    });
+    for (const pid of ['p2', 'p3', 'p4']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+
+    // Peek p2's token index 0 (value 3)
+    state = applyActionOrThrow(state, {
+      type: 'SPIRIT_MERCHANT_PEEK',
+      playerId: 'p1',
+      targetId: 'p2',
+      peekType: 'TOKEN',
+      tokenIndex: 0,
+    });
+    expect(projectStateForPlayer(state, 'p1').prompt).toMatchObject({
+      kind: 'SPIRIT_MERCHANT_SWAP',
+      peekedTokenIndex: 0,
+      peekedTokenValue: 3,
+    });
+
+    // Swap p1's token[0] (2) with p2's token[1] (4) - NOT the one peeked!
+    state = applyActionOrThrow(state, {
+      type: 'SPIRIT_MERCHANT_SWAP',
+      playerId: 'p1',
+      swap: true,
+      myTokenIndex: 0,
+      theirTokenIndex: 1,
+    });
+    expect(state.players.find((p) => p.id === 'p1')!.tokens.map((t) => t.value)).toEqual([4]);
+    expect(state.players.find((p) => p.id === 'p2')!.tokens.map((t) => t.value)).toEqual([3, 2]);
+  });
+
+  it('Thief (Trickster #5) reveals own House and steals a token only from players with strictly more tokens', () => {
+    let state = createScriptedNightState({
+      phase: 'NIGHT_TRICKSTER',
+      players: [
+        { id: 'p1', house: L1, hand: ['thief-5'], tokenValues: [2] },
+        { id: 'p2', house: C1, hand: [], tokenValues: [3] },
+        { id: 'p3', house: L2, hand: [], tokenValues: [4, 2] },
+        { id: 'p4', house: C2, hand: [], tokenValues: [] },
+      ],
+    });
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['thief-5'],
+    });
+    for (const pid of ['p2', 'p3', 'p4']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+
+    // p1's House is already publicly revealed; ONLY p3 has strictly more tokens than p1
+    expect(state.players.find((p) => p.id === 'p1')!.houseRevealed).toBe(true);
+    expect(projectStateForPlayer(state, 'p1').prompt).toEqual({
+      kind: 'THIEF_STEAL',
+      cardKind: 'THIEF',
+      validTargetIds: ['p3'],
+    });
+
+    // Attempting to steal from p2 (equal token count) fails
+    expect(
+      applyAction(state, { type: 'THIEF_STEAL', playerId: 'p1', targetId: 'p2', theirTokenIndex: 0 })
+        .ok,
+    ).toBe(false);
+
+    state = applyActionOrThrow(state, {
+      type: 'THIEF_STEAL',
+      playerId: 'p1',
+      targetId: 'p3',
+      theirTokenIndex: 0,
+    });
+    expect(state.players.find((p) => p.id === 'p1')!.tokens.map((t) => t.value)).toEqual([2, 4]);
+    expect(state.players.find((p) => p.id === 'p3')!.tokens.map((t) => t.value)).toEqual([2]);
+  });
+
+  it('Judge (Trickster #6) reveals own House and kills directly, bypassing Mirror Monk and Martyr', () => {
+    let state = createScriptedNightState({
+      phase: 'NIGHT_TRICKSTER',
+      players: [
+        { id: 'p1', house: L1, hand: ['judge-6'] },
+        { id: 'p2', house: C1, hand: ['mirror_monk-c1', 'martyr-c1'] },
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+    });
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['judge-6'],
+    });
+    for (const pid of ['p2', 'p3', 'p4']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+
+    expect(state.players.find((p) => p.id === 'p1')!.houseRevealed).toBe(true);
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p2' });
+
+    // No REACT window! p2 dies immediately and keeps House hidden
+    expect(state.round!.nightStep).toBe('PHASE_END');
+    expect(state.players.find((p) => p.id === 'p2')!.alive).toBe(false);
+    expect(state.players.find((p) => p.id === 'p2')!.houseRevealed).toBe(false);
+  });
+
+  it('Blind Assassin kills in numerical order; killed player fizzles their queued higher Blind Assassin', () => {
+    let state = createScriptedNightState({
+      phase: 'NIGHT_BLIND_ASSASSIN',
+      players: [
+        { id: 'p1', house: L1, hand: ['blind_assassin-1'] },
+        { id: 'p2', house: C1, hand: ['blind_assassin-4'] },
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+    });
+
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['blind_assassin-1'],
+    });
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p2',
+      cardIds: ['blind_assassin-4'],
+    });
+    state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: 'p3', cardIds: [] });
+    state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: 'p4', cardIds: [] });
+
+    // p1 (#1) kills p2 -> no-tell REACT -> p2 accepts
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p2' });
+    state = applyActionOrThrow(state, { type: 'REACT_TO_KILL', playerId: 'p2', cardId: null });
+
+    // p2's queued #4 fizzles automatically because p2 is dead -> PHASE_END
+    expect(state.players.find((p) => p.id === 'p2')!.alive).toBe(false);
+    expect(state.round!.nightStep).toBe('PHASE_END');
+  });
+
+  it('Shinobi can spare OR kill, and Martyr dies while gaining an Honor token without mid-round victory', () => {
+    let state = createScriptedNightState({
+      phase: 'NIGHT_SHINOBI',
+      players: [
+        { id: 'p1', house: L1, hand: ['shinobi-1', 'shinobi-2'] },
+        { id: 'p2', house: C1, hand: ['martyr-c1'], tokenValues: [4, 4] },
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+    });
+
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['shinobi-1', 'shinobi-2'],
+    });
+    for (const pid of ['p2', 'p3', 'p4']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+
+    // Shinobi #1 inspects p3 (ally L2) and spares them
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p3' });
+    state = applyActionOrThrow(state, { type: 'SHINOBI_DECIDE', playerId: 'p1', kill: false });
+    expect(state.players.find((p) => p.id === 'p3')!.alive).toBe(true);
+
+    // Shinobi #2 inspects p2 (enemy C1) and kills them -> p2 reacts with Martyr!
+    state = applyActionOrThrow(state, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p2' });
+    state = applyActionOrThrow(state, { type: 'SHINOBI_DECIDE', playerId: 'p1', kill: true });
+    expect(state.round!.nightStep).toBe('REACT');
+
+    state = applyActionOrThrow(state, {
+      type: 'REACT_TO_KILL',
+      playerId: 'p2',
+      cardId: 'martyr-c1',
+    });
+
+    const p2 = state.players.find((p) => p.id === 'p2')!;
+    expect(p2.alive).toBe(false);
+    expect(p2.tokens).toHaveLength(3); // 8 + (2|3|4) >= 10!
+    // Game does NOT end mid-round (per FAQ)!
+    expect(state.phase).toBe('NIGHT_SHINOBI');
+    expect(state.winnerIds).toEqual([]);
+  });
+
+  it('Mastermind lets a House win regardless of rank, and Ronin Mastermind blocks both Houses while still scoring', () => {
+    // House Mastermind overrides Rank 1 enemy
+    let state = createScriptedNightState({
+      phase: 'NIGHT_SHINOBI',
+      players: [
+        { id: 'p1', house: L1, hand: [] },
+        { id: 'p2', house: C2, hand: ['mastermind-c1'] },
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C1, hand: [], alive: false },
+      ],
+    });
+    for (const pid of ['p1', 'p2', 'p3']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+    state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' }); // PHASE_END -> HOUSE_REVEAL
+    expect(state.phase).toBe('HOUSE_REVEAL');
+    expect(state.lastRoundSummary!.mastermindPlayerId).toBe('p2');
+    expect(state.lastRoundSummary!.winningHouse).toBe('CRANE');
+    expect(state.lastRoundSummary!.awardedPlayerIds).toEqual(['p2', 'p4']);
+
+    // Ronin Mastermind blocks both Houses, Ronin still draws 1 token
+    let stateRonin = createScriptedNightState({
+      phase: 'NIGHT_SHINOBI',
+      players: [
+        { id: 'p1', house: L1, hand: [] },
+        { id: 'p2', house: C1, hand: [] },
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+        { id: 'p5', house: RONIN, hand: ['mastermind-c1'] },
+      ],
+    });
+    for (const pid of ['p1', 'p2', 'p3', 'p4', 'p5']) {
+      stateRonin = applyActionOrThrow(stateRonin, {
+        type: 'DECLARE_PHASE_CARDS',
+        playerId: pid,
+        cardIds: [],
+      });
+    }
+    stateRonin = applyActionOrThrow(stateRonin, { type: 'ADVANCE_TIMEOUT' }); // -> HOUSE_REVEAL
+    expect(stateRonin.lastRoundSummary!.mastermindPlayerId).toBe('p5');
+    expect(stateRonin.lastRoundSummary!.winningHouse).toBeNull();
+    expect(stateRonin.lastRoundSummary!.isTotalTie).toBe(false);
+    expect(stateRonin.lastRoundSummary!.awardedPlayerIds).toEqual(['p5']);
+  });
+});
