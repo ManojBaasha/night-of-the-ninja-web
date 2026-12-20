@@ -13,17 +13,19 @@ const VIEWPORTS = [
 ] as const;
 
 const SCREENS = [
-  { id: 'home', url: '/', hasTable: false },
-  { id: 'lobby', url: '/?demo=lobby', hasTable: false },
-  { id: 'house-view', url: '/?demo=house-view', hasTable: true },
-  { id: 'draft', url: '/?demo=draft', hasTable: true },
-  { id: 'night-declare', url: '/?demo=night-declare', hasTable: true },
-  { id: 'night-waiting', url: '/?demo=night-waiting', hasTable: true },
-  { id: 'night-react', url: '/?demo=night-react', hasTable: true },
-  { id: 'house-reveal', url: '/?demo=house-reveal', hasTable: true },
-  { id: 'game-over', url: '/?demo=game-over', hasTable: true },
-  { id: 'guidebook', url: '/?demo=guidebook', hasTable: true },
-  { id: 'card-explain', url: '/?demo=card-explain', hasTable: true },
+  { id: 'home', url: '/', hasTable: false, hasTimer: false, yourTurn: false },
+  { id: 'lobby', url: '/?demo=lobby', hasTable: false, hasTimer: false, yourTurn: false },
+  { id: 'house-view', url: '/?demo=house-view', hasTable: true, hasTimer: true, yourTurn: true },
+  { id: 'draft', url: '/?demo=draft', hasTable: true, hasTimer: true, yourTurn: true },
+  { id: 'night-declare', url: '/?demo=night-declare', hasTable: true, hasTimer: true, yourTurn: true },
+  { id: 'night-waiting', url: '/?demo=night-waiting', hasTable: true, hasTimer: true, yourTurn: false },
+  { id: 'night-react', url: '/?demo=night-react', hasTable: true, hasTimer: true, yourTurn: true },
+  { id: 'house-reveal', url: '/?demo=house-reveal', hasTable: true, hasTimer: true, yourTurn: false },
+  { id: 'game-over', url: '/?demo=game-over', hasTable: true, hasTimer: false, yourTurn: false },
+  { id: 'guidebook', url: '/?demo=guidebook', hasTable: true, hasTimer: true, yourTurn: false },
+  { id: 'guidebook-cards', url: '/?demo=guidebook-cards', hasTable: true, hasTimer: true, yourTurn: false },
+  { id: 'card-explain', url: '/?demo=card-explain', hasTable: true, hasTimer: true, yourTurn: false },
+  { id: 'tutorial', url: '/?demo=tutorial', hasTable: true, hasTimer: true, yourTurn: false },
 ] as const;
 
 for (const vp of VIEWPORTS) {
@@ -33,6 +35,8 @@ for (const vp of VIEWPORTS) {
     for (const screen of SCREENS) {
       test(`renders ${screen.id} cleanly and captures screenshot`, async ({ page }) => {
         await page.goto(screen.url, { waitUntil: 'networkidle' });
+        // Allow initial Motion transitions (uniform 280ms) to settle cleanly
+        await page.waitForTimeout(380);
 
         // Verify no horizontal page overflow
         const overflow = await page.evaluate(
@@ -43,6 +47,30 @@ for (const vp of VIEWPORTS) {
         // Verify responsive <picture> background with portrait & landscape WebP sources
         const sources = page.locator('picture source[type="image/webp"]');
         await expect(sources).toHaveCount(2);
+
+        // Verify every visible <img> loaded cleanly with non-zero natural dimensions
+        await expect
+          .poll(
+            async () =>
+              page.evaluate(() => {
+                const imgs = Array.from(document.querySelectorAll('img'));
+                return imgs
+                  .filter((img) => {
+                    const style = window.getComputedStyle(img);
+                    const rect = img.getBoundingClientRect();
+                    return (
+                      style.display !== 'none' &&
+                      style.visibility !== 'hidden' &&
+                      rect.width > 0 &&
+                      rect.height > 0
+                    );
+                  })
+                  .filter((img) => !img.complete || img.naturalWidth === 0)
+                  .map((img) => img.currentSrc || img.src);
+              }),
+            { timeout: 6_000 },
+          )
+          .toEqual([]);
 
         if (screen.hasTable) {
           if (vp.isMobile) {
@@ -55,9 +83,25 @@ for (const vp of VIEWPORTS) {
           await expect(page.getByTestId('bottom-hand-tray')).toBeVisible();
         }
 
-        // Verify 5:7 aspect ratio & WebP srcset on visible cards (e.g. draft / night-declare / night-react)
+        if (screen.hasTimer && !['guidebook', 'guidebook-cards', 'card-explain', 'tutorial'].includes(screen.id)) {
+          await expect(page.getByTestId('countdown-ring')).toBeVisible();
+        }
+
+        if (screen.yourTurn) {
+          await expect(page.getByTestId('your-turn-badge')).toBeVisible();
+        }
+
+        if (screen.id === 'night-react' || screen.id === 'house-reveal') {
+          const seatContainer = vp.isMobile
+            ? page.getByTestId('phone-seat-grid')
+            : page.getByTestId('desktop-seat-ring');
+          await expect(seatContainer.getByTestId('standee-alive').first()).toBeVisible();
+          await expect(seatContainer.getByTestId('standee-dead').first()).toBeVisible();
+        }
+
+        // Verify 5:7 aspect ratio & WebP srcset on visible cards
         if (screen.id === 'draft' || screen.id === 'night-declare' || screen.id === 'night-react') {
-          const firstCardImg = page.locator('img[srcset*="320w"]').first();
+          const firstCardImg = page.locator('img[srcset*="card-"][srcset*="320w"]').first();
           await expect(firstCardImg).toBeVisible();
           const srcset = await firstCardImg.getAttribute('srcset');
           expect(srcset).toContain('320w');

@@ -1,10 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import type { GameAction, NinjaCard, PlayerGameView } from '@notn/shared';
-import { formatHouse, houseBadgeClass, phaseTitle } from '../lib/theme.js';
+import { soundManager } from '../lib/audio.js';
+import {
+  CATEGORY_STYLES,
+  formatHouse,
+  houseBadgeClass,
+  isDawnPhase,
+  phaseTitle,
+  phaseToCategory,
+} from '../lib/theme.js';
 import { CardExplainModal } from './CardExplainModal.js';
 import { NinjaCardFrame } from './CardFrame.js';
 import { CenterPrompt } from './CenterPrompt.js';
+import { CountdownRing } from './CountdownRing.js';
 import { IntelDrawer } from './IntelDrawer.js';
+import { CategoryIcon, HouseIcon, ShurikenTokenIcon } from './PhaseIcon.js';
 import { SeatTable } from './SeatTable.js';
 import { TableBackground } from './TableBackground.js';
 
@@ -13,6 +24,8 @@ interface GameTableProps {
   playerId: string | null;
   secondsLeft: number | null;
   error: string | null;
+  muted: boolean;
+  onToggleMute: () => void;
   onAction: (action: GameAction) => void;
   onOpenGuidebook: () => void;
   onOpenSeatMenu: () => void;
@@ -20,11 +33,52 @@ interface GameTableProps {
   initialExplainCard?: NinjaCard | null;
 }
 
+function getStepDurationSeconds(view: PlayerGameView): number {
+  const s = view.settings;
+  if (view.phase === 'HOUSE_VIEW') return Math.round(s.houseViewMs / 1000);
+  if (view.phase === 'DRAFT_PICK_1' || view.phase === 'DRAFT_PICK_2') {
+    return Math.round(s.draftPickMs / 1000);
+  }
+  if (view.phase === 'HOUSE_REVEAL') return Math.round(s.revealBeatMs / 1000);
+  if (view.phase === 'SCORING') return Math.round(s.scoringBeatMs / 1000);
+  if (view.nightStep === 'ANNOUNCE' || view.nightStep === 'PHASE_END') {
+    return Math.round(s.phaseBeatMs / 1000);
+  }
+  if (view.nightStep === 'DECLARE') return Math.round(s.declareMs / 1000);
+  if (view.nightStep === 'REACT') return Math.round(s.reactionMs / 1000);
+  return Math.round(s.resolveActionMs / 1000);
+}
+
+function isPlayerActionNeeded(view: PlayerGameView): boolean {
+  const pr = view.prompt;
+  if (!pr) return false;
+  if (pr.kind === 'HOUSE_VIEW') return !pr.ready;
+  if (pr.kind === 'DRAFT_PICK') return !pr.alreadyPicked;
+  if (pr.kind === 'DECLARE_PHASE') return pr.canAct && !pr.alreadyDeclared;
+  if (
+    pr.kind === 'PICK_TARGET' ||
+    pr.kind === 'PICK_TWO_TARGETS' ||
+    pr.kind === 'DECIDE_SWAP' ||
+    pr.kind === 'GRAVE_DIGGER_PICK' ||
+    pr.kind === 'DECIDE_REVEAL' ||
+    pr.kind === 'SPIRIT_MERCHANT_PEEK' ||
+    pr.kind === 'SPIRIT_MERCHANT_SWAP' ||
+    pr.kind === 'THIEF_STEAL' ||
+    pr.kind === 'SHINOBI_DECIDE_KILL' ||
+    pr.kind === 'REACT_TO_KILL'
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function GameTable({
   view,
   playerId,
   secondsLeft,
   error,
+  muted,
+  onToggleMute,
   onAction,
   onOpenGuidebook,
   onOpenSeatMenu,
@@ -36,15 +90,63 @@ export function GameTable({
   const [selectedTargets, setSelectedTargets] = useState<string[]>([]);
   const [ownHouseHidden, setOwnHouseHidden] = useState(false);
 
+  // Audio reactive cues (fixed cues on state transitions; zero timing leaks)
+  const prevPhaseRef = useRef(view.phase);
+  const prevStepRef = useRef(view.nightStep);
+  const prevAliveCountRef = useRef(view.players.filter((p) => p.alive).length);
+  const prevTotalTokensRef = useRef(
+    view.players.reduce((sum, p) => sum + p.tokenCount, 0),
+  );
+
   useEffect(() => {
     setSelectedTargets([]);
   }, [view.stepId]);
 
+  useEffect(() => {
+    if (view.phase !== prevPhaseRef.current) {
+      if (view.phase.startsWith('NIGHT_')) {
+        soundManager.play('phase-drum');
+      } else if (view.phase === 'DRAFT_PICK_1' || view.phase === 'DRAFT_PICK_2') {
+        soundManager.play('card-deal');
+      } else if (view.phase === 'HOUSE_VIEW') {
+        soundManager.play('house-flip');
+      } else if (view.phase === 'HOUSE_REVEAL') {
+        soundManager.play('reveal-gong');
+      } else if (view.phase === 'GAME_OVER') {
+        soundManager.play('victory');
+      }
+      prevPhaseRef.current = view.phase;
+    }
+
+    if (view.nightStep !== prevStepRef.current) {
+      if (view.nightStep === 'REACT') {
+        soundManager.play('react-bell');
+      }
+      prevStepRef.current = view.nightStep;
+    }
+
+    const aliveNow = view.players.filter((p) => p.alive).length;
+    if (aliveNow < prevAliveCountRef.current) {
+      soundManager.play('kill-slash');
+      window.setTimeout(() => soundManager.play('standee-fall'), 140);
+    }
+    prevAliveCountRef.current = aliveNow;
+
+    const tokensNow = view.players.reduce((sum, p) => sum + p.tokenCount, 0);
+    if (tokensNow > prevTotalTokensRef.current) {
+      soundManager.play('honor-chime');
+    }
+    prevTotalTokensRef.current = tokensNow;
+  }, [view.phase, view.nightStep, view.players]);
+
   const isHost = playerId !== null && view.hostId === playerId;
   const self = view.self;
   const prompt = view.prompt;
+  const myTurn = isPlayerActionNeeded(view);
+  const activeCat = phaseToCategory(view.phase);
+  const phaseStyle = activeCat ? CATEGORY_STYLES[activeCat] : null;
+  const totalSeconds = getStepDurationSeconds(view);
 
-  // Determine seat highlights and click-to-target bindings
   let activeActorId: string | null = null;
   let highlightedTargetIds: string[] = [];
   let selectableTargetIds: string[] = [];
@@ -71,6 +173,7 @@ export function GameTable({
   const handleSeatClick = (targetId: string) => {
     if (!playerId || !prompt) return;
     if (prompt.kind === 'PICK_TARGET' && prompt.validTargetIds.includes(targetId)) {
+      soundManager.play('card-play');
       onAction({
         type: 'SELECT_TARGET',
         playerId,
@@ -91,19 +194,34 @@ export function GameTable({
 
   return (
     <div className="safe-shell relative flex h-[100dvh] flex-col overflow-hidden">
-      <TableBackground />
+      <TableBackground mood={isDawnPhase(view.phase) ? 'dawn' : 'night'} />
 
       {/* Top HUD Bar */}
-      <header className="safe-top z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-stone-800/80 bg-stone-950/90 px-3 py-2 backdrop-blur-md">
+      <header
+        className={`safe-top relative z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 backdrop-blur-md transition-colors ${
+          myTurn
+            ? 'border-amber-400/70 bg-stone-950/85'
+            : 'border-stone-800/80 bg-stone-950/80'
+        }`}
+      >
         <div className="flex items-center gap-2">
-          <span className="rounded bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-bold tracking-widest text-amber-300">
+          <span className="rounded bg-amber-500/20 px-2 py-0.5 font-mono text-xs font-bold tracking-widest text-amber-200">
             {view.roomCode}
           </span>
-          <span className="text-xs font-bold text-stone-100">
-            R{view.roundNumber} · {phaseTitle(view.phase)}
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-xs font-bold ${
+              phaseStyle
+                ? phaseStyle.badge
+                : 'border-stone-700 bg-stone-900 text-stone-100'
+            }`}
+          >
+            {activeCat && <CategoryIcon category={activeCat} className="h-3.5 w-3.5" />}
+            <span>
+              R{view.roundNumber} · {phaseTitle(view.phase)}
+            </span>
           </span>
           {view.paused && (
-            <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[0.65rem] font-bold uppercase text-rose-200">
+            <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[0.65rem] font-bold uppercase text-rose-200">
               Paused
             </span>
           )}
@@ -119,10 +237,12 @@ export function GameTable({
             </span>
           )}
 
-          {secondsLeft !== null && !view.paused && (
-            <span className="rounded-lg border border-amber-500/40 bg-amber-950/40 px-2 py-1 font-mono text-[0.7rem] font-bold text-amber-200">
-              {secondsLeft}s
-            </span>
+          {(secondsLeft !== null || view.paused) && view.phase !== 'GAME_OVER' && (
+            <CountdownRing
+              secondsLeft={secondsLeft ?? 0}
+              totalSeconds={totalSeconds}
+              paused={view.paused}
+            />
           )}
 
           {isHost && view.phase !== 'GAME_OVER' && (
@@ -131,7 +251,7 @@ export function GameTable({
               onClick={() =>
                 onAction({ type: 'TOGGLE_PAUSE', playerId: playerId! })
               }
-              className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-[0.7rem] font-semibold text-stone-200 hover:bg-stone-800"
+              className="rounded-lg border border-stone-700 bg-stone-900 px-2 py-1 text-[0.7rem] font-semibold text-stone-200 hover:bg-stone-800"
             >
               {view.paused ? 'Resume' : 'Pause'}
             </button>
@@ -140,7 +260,7 @@ export function GameTable({
           <button
             type="button"
             onClick={() => setIntelOpen(true)}
-            className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-[0.7rem] font-semibold text-amber-200 hover:bg-stone-800"
+            className="rounded-lg border border-stone-700 bg-stone-900 px-2 py-1 text-[0.7rem] font-semibold text-amber-200 hover:bg-stone-800"
           >
             Intel ({self?.knowledge.length ?? 0})
           </button>
@@ -148,7 +268,7 @@ export function GameTable({
           <button
             type="button"
             onClick={onOpenSeatMenu}
-            className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-[0.7rem] font-semibold text-sky-200 hover:bg-stone-800"
+            className="rounded-lg border border-stone-700 bg-stone-900 px-2 py-1 text-[0.7rem] font-semibold text-sky-200 hover:bg-stone-800"
           >
             Seat
           </button>
@@ -156,9 +276,18 @@ export function GameTable({
           <button
             type="button"
             onClick={onOpenGuidebook}
-            className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-[0.7rem] font-semibold text-stone-200 hover:bg-stone-800"
+            className="rounded-lg border border-stone-700 bg-stone-900 px-2 py-1 text-[0.7rem] font-semibold text-stone-200 hover:bg-stone-800"
           >
             Guide
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-label={muted ? 'Unmute sound' : 'Mute sound'}
+            className="rounded-lg border border-stone-700 bg-stone-900 px-2 py-1 text-[0.7rem] font-semibold text-stone-200 hover:bg-stone-800"
+          >
+            {muted ? 'Muted' : 'SFX'}
           </button>
         </div>
       </header>
@@ -169,7 +298,7 @@ export function GameTable({
         </div>
       )}
 
-      {/* Main Responsive Table (Phone Seat Grid / Desktop Percentage Seat Ring) */}
+      {/* Main Responsive Table */}
       <SeatTable
         players={view.players}
         selfId={playerId}
@@ -184,6 +313,7 @@ export function GameTable({
             view={view}
             playerId={playerId}
             secondsLeft={secondsLeft}
+            isMyTurn={myTurn}
             selectedTargets={selectedTargets}
             onToggleTarget={handleSeatClick}
             onAction={onAction}
@@ -196,40 +326,55 @@ export function GameTable({
       {/* Sticky Bottom Hand Tray */}
       <footer
         data-testid="bottom-hand-tray"
-        className="safe-bottom z-30 shrink-0 border-t border-stone-800/90 bg-stone-950/95 px-3 pt-2 backdrop-blur-md"
+        className="safe-bottom relative z-30 shrink-0 border-t border-stone-800/85 bg-stone-950/86 px-3 pt-2 backdrop-blur-md"
       >
         {self ? (
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
-            {/* Secret House + Private Honor summary */}
+            {/* Secret House + Private Honor Shurikens */}
             <div className="flex shrink-0 flex-col gap-1.5">
               <button
                 type="button"
-                onClick={() => setOwnHouseHidden((h) => !h)}
-                className={`rounded-lg border px-2.5 py-1 text-left text-xs font-bold transition ${
+                onClick={() => {
+                  soundManager.play('house-flip');
+                  setOwnHouseHidden((h) => !h);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-left text-xs font-bold transition ${
                   self.houseInspectionLocked && !self.seenHouseCard
-                    ? 'border-rose-500/40 bg-rose-950/40 text-rose-200'
+                    ? 'border-rose-500/50 bg-rose-950/50 text-rose-200'
                     : ownHouseHidden || !self.seenHouseCard
                       ? 'border-stone-700 bg-stone-900 text-stone-300'
                       : houseBadgeClass(self.seenHouseCard)
                 }`}
               >
-                {self.houseInspectionLocked && !self.seenHouseCard
-                  ? 'House: Covered'
-                  : ownHouseHidden
-                    ? 'House: Hidden (tap)'
-                    : self.seenHouseCard
-                      ? formatHouse(self.seenHouseCard)
-                      : 'House: —'}
+                {self.seenHouseCard && !ownHouseHidden && (
+                  <HouseIcon house={self.seenHouseCard.house} className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {self.houseInspectionLocked && !self.seenHouseCard
+                    ? 'House: Covered'
+                    : ownHouseHidden
+                      ? 'House: Hidden (tap)'
+                      : self.seenHouseCard
+                        ? formatHouse(self.seenHouseCard)
+                        : 'House: —'}
+                </span>
               </button>
 
-              <div className="flex items-center gap-1.5 text-[0.7rem] text-amber-300">
-                <span className="font-bold">★ {self.totalHonor} pts</span>
+              <motion.div
+                key={self.totalHonor}
+                initial={{ scale: 1.2 }}
+                animate={{ scale: 1 }}
+                transition={{ duration: 0.25 }}
+                className="inline-flex items-center gap-1.5 text-[0.72rem] text-amber-200"
+              >
+                <ShurikenTokenIcon className="h-4 w-4" />
+                <span className="font-bold">{self.totalHonor} pts</span>
                 {self.tokens.length > 0 && (
                   <span className="text-stone-400">
                     ({self.tokens.join('+')})
                   </span>
                 )}
-              </div>
+              </motion.div>
             </div>
 
             {/* Hand cards (5:7 aspect ratio, tap any card to explain!) */}

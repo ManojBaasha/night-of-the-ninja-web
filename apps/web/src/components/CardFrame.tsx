@@ -1,18 +1,21 @@
+import { motion } from 'motion/react';
 import type { HouseCard, NinjaCard } from '@notn/shared';
 import {
-  buildCardSrcSet,
+  buildResponsiveSrcSet,
   CATEGORY_STYLES,
   formatHouse,
+  getCardArtBase,
   getHouseArtBase,
   houseBadgeClass,
 } from '../lib/theme.js';
+import { CategoryIcon, HouseIcon } from './PhaseIcon.js';
 
 export type CardSize = 'sm' | 'md' | 'lg';
 
 const SIZE_CLASSES: Record<CardSize, string> = {
   sm: 'w-[clamp(4.75rem,18vw,6.25rem)]',
-  md: 'w-[clamp(5.75rem,24vw,8.5rem)]',
-  lg: 'w-[clamp(7.25rem,30vw,10.5rem)]',
+  md: 'w-[clamp(5.75rem,24vw,8.75rem)]',
+  lg: 'w-[clamp(7.5rem,32vw,11rem)]',
 };
 
 const SIZE_ATTRS: Record<CardSize, string> = {
@@ -39,51 +42,59 @@ export function NinjaCardFrame({
   onExplain,
 }: NinjaCardFrameProps) {
   const style = CATEGORY_STYLES[card.category];
+  const artBase = getCardArtBase(card.kind);
 
   return (
-    <div
-      className={`relative aspect-[5/7] shrink-0 select-none overflow-hidden rounded-xl border-2 bg-stone-950 shadow-lg transition-transform ${
+    <motion.div
+      layout
+      initial={{ opacity: 0, y: 12, scale: 0.96 }}
+      animate={{ opacity: 1, y: selected ? -6 : 0, scale: selected ? 1.03 : 1 }}
+      exit={{ opacity: 0, y: -12, scale: 0.94 }}
+      transition={{ duration: 0.26, ease: 'easeOut' }}
+      className={`relative aspect-[5/7] shrink-0 select-none overflow-hidden rounded-xl border-2 bg-stone-950 shadow-xl ${
         SIZE_CLASSES[size]
       } ${style.border} ${
-        selected ? `ring-2 ${style.ring} -translate-y-1.5 scale-[1.03]` : ''
-      } ${disabled ? 'opacity-50' : 'hover:-translate-y-0.5'}`}
+        selected ? `ring-2 ${style.ring}` : ''
+      } ${disabled ? 'opacity-50' : ''}`}
     >
-      {/* Responsive WebP placeholder art (never contains baked text) */}
+      {/* Responsive cut-paper WebP art (never contains baked text) */}
       <img
-        src={`${style.artBase}-640.webp`}
-        srcSet={buildCardSrcSet(style.artBase)}
+        src={`${artBase}-640.webp`}
+        srcSet={buildResponsiveSrcSet(artBase)}
         sizes={SIZE_ATTRS[size]}
         alt=""
-        loading="lazy"
         className="pointer-events-none absolute inset-0 h-full w-full object-cover"
       />
 
-      {/* Clickable card surface */}
+      {/* Clickable HTML overlay; bottom opaque strip covers the full bottom 32% (and corner mark) */}
       <button
         type="button"
         disabled={disabled && !onClick}
         onClick={onClick}
-        className="relative flex h-full w-full flex-col justify-between p-1.5 text-left"
+        className="relative flex h-full w-full flex-col justify-between text-left"
       >
-        <div className="flex w-full items-start justify-between gap-1">
+        {/* Top phase icon + label + initiative number */}
+        <div className="flex w-full items-start justify-between gap-1 bg-gradient-to-b from-black/75 via-black/35 to-transparent p-1.5 pb-3">
           <span
-            className={`inline-block min-w-0 truncate rounded border px-1 py-0.5 text-[0.54rem] font-semibold uppercase tracking-wide ${style.badge}`}
+            className={`inline-flex min-w-0 items-center gap-0.5 truncate rounded border px-1 py-0.5 text-[0.54rem] font-semibold uppercase tracking-wide backdrop-blur-[2px] ${style.badge}`}
           >
-            {style.label}
+            <CategoryIcon category={card.category} className="h-2.5 w-2.5 shrink-0" />
+            <span className="truncate">{size === 'sm' ? style.shortLabel : style.label}</span>
           </span>
           {card.initiative !== null && (
-            <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-black/75 text-[0.62rem] font-bold text-stone-100 ring-1 ring-white/25">
+            <span className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-stone-950/90 text-[0.62rem] font-extrabold text-amber-100 ring-1 ring-amber-300/50">
               {card.initiative}
             </span>
           )}
         </div>
 
-        <div className="mt-auto space-y-0.5 rounded-lg bg-black/70 p-1.5 pb-2 pr-5 backdrop-blur-[2px]">
-          <div className="truncate text-[0.7rem] font-bold leading-tight text-stone-50">
+        {/* Bottom opaque cut-paper ink strip covering bottom ~32% (fully covers corner sparkle) */}
+        <div className="mt-auto min-h-[32%] w-full border-t border-white/15 bg-stone-950/95 px-1.5 pb-1.5 pt-1 pr-5">
+          <div className="font-brush truncate text-[0.76rem] leading-tight text-amber-50">
             {card.name}
           </div>
           {size !== 'sm' && (
-            <p className="line-clamp-3 text-[0.58rem] leading-snug text-stone-300">
+            <p className="mt-0.5 line-clamp-2 text-[0.56rem] leading-snug text-stone-300">
               {card.description}
             </p>
           )}
@@ -99,12 +110,12 @@ export function NinjaCardFrame({
             e.stopPropagation();
             onExplain(card);
           }}
-          className="absolute right-1 bottom-1 z-10 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-stone-900/95 text-[0.6rem] font-bold text-amber-300 ring-1 ring-amber-400/50 hover:bg-amber-500 hover:text-stone-950"
+          className="absolute right-1 bottom-1 z-10 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-stone-900 text-[0.6rem] font-bold text-amber-300 ring-1 ring-amber-400/60 hover:bg-amber-400 hover:text-stone-950"
         >
           ?
         </button>
       )}
-    </div>
+    </motion.div>
   );
 }
 
@@ -124,59 +135,68 @@ export function HouseCardFrame({
   onClick,
 }: HouseCardFrameProps) {
   const showBack = covered || card === null;
-  const artBase = showBack ? '/art/card-back' : getHouseArtBase(card);
+  const artBase = showBack ? '/art/house-back' : getHouseArtBase(card);
 
   return (
-    <button
+    <motion.button
+      key={showBack ? 'back' : card.id}
       type="button"
       onClick={onClick}
-      className={`relative aspect-[5/7] shrink-0 overflow-hidden rounded-xl border-2 border-stone-500/50 bg-stone-950 shadow-lg transition-transform hover:scale-[1.02] ${SIZE_CLASSES[size]}`}
+      initial={{ rotateY: 90, opacity: 0.7 }}
+      animate={{ rotateY: 0, opacity: 1 }}
+      transition={{ duration: 0.34, ease: 'easeOut' }}
+      className={`relative aspect-[5/7] shrink-0 overflow-hidden rounded-xl border-2 border-amber-300/45 bg-stone-950 shadow-2xl ${SIZE_CLASSES[size]}`}
     >
       <img
         src={`${artBase}-640.webp`}
-        srcSet={buildCardSrcSet(artBase)}
+        srcSet={buildResponsiveSrcSet(artBase)}
         sizes={SIZE_ATTRS[size]}
         alt=""
         className="pointer-events-none absolute inset-0 h-full w-full object-cover"
       />
-      <div className="relative flex h-full w-full flex-col items-center justify-between p-2.5 text-center">
+      <div className="relative flex h-full w-full flex-col justify-between text-center">
         {showBack ? (
           <>
-            <span className="rounded border border-stone-500/40 bg-black/50 px-1.5 py-0.5 text-[0.6rem] uppercase tracking-wider text-stone-300">
-              House
-            </span>
-            <div className="rounded-lg bg-black/65 px-2 py-1.5 text-xs font-bold text-stone-200">
-              {coveredLabel}
+            <div className="flex justify-center p-1.5">
+              <span className="rounded border border-stone-400/40 bg-stone-950/80 px-2 py-0.5 text-[0.58rem] font-bold uppercase tracking-widest text-stone-200">
+                Secret House
+              </span>
             </div>
-            <span className="text-[0.6rem] text-stone-400">
-              {onClick ? 'Tap to toggle' : 'Hidden'}
-            </span>
+            <div className="mt-auto min-h-[28%] w-full border-t border-white/15 bg-stone-950/92 px-2 py-2">
+              <div className="font-brush text-sm text-amber-100">
+                {coveredLabel}
+              </div>
+              <span className="text-[0.58rem] text-stone-400">
+                {onClick ? 'Tap to reveal' : 'Hidden'}
+              </span>
+            </div>
           </>
         ) : (
           <>
-            <span
-              className={`rounded border px-1.5 py-0.5 text-[0.6rem] font-semibold uppercase tracking-wide ${houseBadgeClass(card)}`}
-            >
-              {card.house === 'RONIN' ? 'Neutral' : `House ${card.house}`}
-            </span>
-            <div className="rounded-lg bg-black/65 px-2.5 py-1.5">
-              <div className="text-lg font-black leading-none text-white">
-                {card.rank !== null ? `#${card.rank}` : 'X'}
-              </div>
-              <div className="mt-0.5 text-xs font-semibold text-stone-200">
+            <div className="flex justify-center p-1.5">
+              <span
+                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[0.58rem] font-bold uppercase tracking-wide backdrop-blur-xs ${houseBadgeClass(card)}`}
+              >
+                <HouseIcon house={card.house} className="h-3 w-3" />
+                {card.house === 'RONIN' ? 'Neutral' : `House ${card.house}`}
+              </span>
+            </div>
+            {/* Opaque bottom strip covers bottom ~30% (and corner sparkle) */}
+            <div className="mt-auto min-h-[30%] w-full border-t border-white/15 bg-stone-950/95 px-2 py-1.5">
+              <div className="font-brush text-base leading-tight text-white">
                 {formatHouse(card)}
               </div>
+              <span className="text-[0.58rem] text-stone-300">
+                {card.house === 'RONIN'
+                  ? 'Survive to score'
+                  : card.rank === 1
+                    ? 'House Leader'
+                    : `Rank ${card.rank}`}
+              </span>
             </div>
-            <span className="text-[0.6rem] text-stone-300">
-              {card.house === 'RONIN'
-                ? 'Survive to score'
-                : card.rank === 1
-                  ? 'House Leader'
-                  : `Rank ${card.rank}`}
-            </span>
           </>
         )}
       </div>
-    </button>
+    </motion.button>
   );
 }

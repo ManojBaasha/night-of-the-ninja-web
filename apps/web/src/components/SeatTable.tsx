@@ -1,6 +1,15 @@
 import type { ReactNode } from 'react';
+import { motion } from 'motion/react';
 import type { PublicPlayerView } from '@notn/shared';
-import { formatCardLabel, formatHouse, houseBadgeClass } from '../lib/theme.js';
+import {
+  buildResponsiveSrcSet,
+  CATEGORY_STYLES,
+  formatCardLabel,
+  formatHouse,
+  getStandeeArtBase,
+  houseBadgeClass,
+} from '../lib/theme.js';
+import { CategoryIcon, HouseIcon, ShurikenTokenIcon } from './PhaseIcon.js';
 
 interface SeatTableProps {
   players: PublicPlayerView[];
@@ -12,6 +21,47 @@ interface SeatTableProps {
   selectedTargetIds?: readonly string[];
   onSelectSeat?: (playerId: string) => void;
   centerContent: ReactNode;
+}
+
+function StandeeFigure({
+  seat,
+  alive,
+  compact = false,
+}: {
+  seat: number;
+  alive: boolean;
+  compact?: boolean;
+}) {
+  const artBase = getStandeeArtBase(seat);
+
+  return (
+    <div
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg border p-0.5 transition-colors ${
+        compact ? 'h-11 w-11' : 'h-11 w-11'
+      } ${
+        alive
+          ? 'border-amber-200/25 bg-gradient-to-b from-amber-100/30 via-stone-200/15 to-stone-900/45'
+          : 'border-rose-400/40 bg-gradient-to-b from-rose-200/20 via-rose-950/45 to-stone-950/75'
+      }`}
+    >
+      <motion.img
+        src={`${artBase}-320.webp`}
+        srcSet={buildResponsiveSrcSet(artBase)}
+        sizes="64px"
+        alt=""
+        data-testid={alive ? 'standee-alive' : 'standee-dead'}
+        initial={false}
+        animate={
+          alive
+            ? { rotate: 0, x: 0, y: 0, scale: 1, opacity: 1, filter: 'grayscale(0)' }
+            : { rotate: -82, x: 0, y: 3, scale: 0.86, opacity: 0.82, filter: 'grayscale(0.65)' }
+        }
+        transition={{ duration: 0.42, ease: 'easeInOut' }}
+        style={{ transformOrigin: '50% 50%' }}
+        className="h-full w-full object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]"
+      />
+    </div>
+  );
 }
 
 function SeatBadge({
@@ -36,17 +86,17 @@ function SeatBadge({
   compact?: boolean;
 }) {
   const borderClass = isSelected
-    ? 'border-amber-400 ring-2 ring-amber-400/70 bg-amber-950/50'
+    ? 'border-amber-400 ring-2 ring-amber-400/80 bg-amber-950/65'
     : isSelectable
-      ? 'border-amber-400/70 bg-stone-900/90 hover:bg-amber-950/40 cursor-pointer'
+      ? 'border-amber-400/75 bg-stone-900/90 hover:bg-amber-950/45 cursor-pointer'
       : isTargeted
-        ? 'border-rose-400 ring-2 ring-rose-500/50 bg-rose-950/40'
+        ? 'border-rose-400 ring-2 ring-rose-500/60 bg-rose-950/55'
         : isActor
-          ? 'border-sky-400 ring-2 ring-sky-400/40 bg-sky-950/40'
+          ? 'border-sky-400 ring-2 ring-sky-400/50 bg-sky-950/55'
           : !player.alive
-            ? 'border-stone-700/60 bg-stone-950/75 opacity-65'
+            ? 'border-stone-700/60 bg-stone-950/80 opacity-70'
             : isSelf
-              ? 'border-amber-500/50 bg-stone-900/90'
+              ? 'border-amber-400/60 bg-stone-900/90'
               : 'border-stone-700/80 bg-stone-900/85';
 
   const Tag = isSelectable ? 'button' : 'div';
@@ -55,75 +105,92 @@ function SeatBadge({
     <Tag
       type={isSelectable ? 'button' : undefined}
       onClick={isSelectable ? onSelect : undefined}
-      className={`flex flex-col rounded-xl border text-left shadow-md backdrop-blur-sm transition ${
-        compact ? 'w-[clamp(7.5rem,14vw,10.5rem)] p-2' : 'w-full p-2'
+      className={`flex items-center gap-2 rounded-xl border text-left shadow-lg backdrop-blur-md transition ${
+        compact ? 'w-[clamp(9rem,15vw,12rem)] p-1.5' : 'w-full p-2'
       } ${borderClass}`}
     >
-      <div className="flex items-center justify-between gap-1">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span
-            title={player.connected ? 'Connected' : 'Disconnected'}
-            className={`h-2 w-2 shrink-0 rounded-full ${
-              player.connected ? 'bg-emerald-400' : 'bg-stone-500'
-            }`}
-          />
-          <span className="truncate text-xs font-bold text-stone-100">
-            {player.name}
-          </span>
-        </div>
-        <span className="shrink-0 text-[0.65rem] text-stone-400">
-          #{player.seat + 1}
-        </span>
-      </div>
+      <StandeeFigure seat={player.seat} alive={player.alive} compact={compact} />
 
-      <div className="mt-1 flex flex-wrap items-center gap-1 text-[0.65rem]">
-        {!player.alive && (
-          <span className="rounded bg-stone-800 px-1.5 py-0.5 font-semibold text-rose-300">
-            Dead
-          </span>
-        )}
-        {isSelf && (
-          <span className="rounded bg-amber-500/20 px-1 py-0.5 font-semibold text-amber-200">
-            You
-          </span>
-        )}
-        {isHost && (
-          <span className="rounded bg-stone-700/70 px-1 py-0.5 text-stone-200">
-            Host
-          </span>
-        )}
-        <span
-          title="Honor tokens"
-          className="rounded bg-amber-500/15 px-1.5 py-0.5 font-semibold text-amber-300"
-        >
-          ★ {player.tokenCount}
-        </span>
-        {player.revealedHouse && (
-          <span
-            className={`rounded border px-1.5 py-0.5 font-semibold ${houseBadgeClass(player.revealedHouse)}`}
-          >
-            {formatHouse(player.revealedHouse)}
-          </span>
-        )}
-        {player.finalScore !== null && (
-          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-bold text-emerald-200">
-            {player.finalScore} pts
-          </span>
-        )}
-      </div>
-
-      {player.playedCards.length > 0 && (
-        <div className="mt-1 flex flex-wrap gap-1">
-          {player.playedCards.map((c) => (
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-1">
+          <div className="flex min-w-0 items-center gap-1">
             <span
-              key={c.id}
-              className="rounded bg-black/55 px-1.5 py-0.5 text-[0.6rem] font-medium text-stone-200 ring-1 ring-white/15"
-            >
-              {formatCardLabel(c)}
+              title={player.connected ? 'Connected' : 'Disconnected'}
+              className={`h-2 w-2 shrink-0 rounded-full ${
+                player.connected ? 'bg-emerald-400' : 'bg-stone-500'
+              }`}
+            />
+            <span className="truncate text-xs font-bold text-stone-100">
+              {player.name}
             </span>
-          ))}
+          </div>
+          <span className="shrink-0 text-[0.6rem] text-stone-400">
+            #{player.seat + 1}
+          </span>
         </div>
-      )}
+
+        <div className="mt-1 flex flex-wrap items-center gap-1 text-[0.62rem]">
+          {!player.alive && (
+            <span className="rounded bg-rose-950/80 px-1.5 py-0.5 font-semibold text-rose-200 ring-1 ring-rose-500/40">
+              Fallen
+            </span>
+          )}
+          {isSelf && (
+            <span className="rounded bg-amber-500/25 px-1 py-0.5 font-semibold text-amber-100">
+              You
+            </span>
+          )}
+          {isHost && (
+            <span className="rounded bg-stone-700/80 px-1 py-0.5 text-stone-200">
+              Host
+            </span>
+          )}
+
+          {/* Shuriken Honor token count with pop animation on gain */}
+          <motion.span
+            key={player.tokenCount}
+            initial={{ scale: 1.35 }}
+            animate={{ scale: 1 }}
+            transition={{ duration: 0.25 }}
+            title="Honor tokens"
+            className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 font-bold text-amber-200"
+          >
+            <ShurikenTokenIcon className="h-3 w-3" />
+            {player.tokenCount}
+          </motion.span>
+
+          {player.revealedHouse && (
+            <span
+              className={`inline-flex items-center gap-0.5 rounded border px-1 py-0.5 font-semibold ${houseBadgeClass(player.revealedHouse)}`}
+            >
+              <HouseIcon house={player.revealedHouse.house} className="h-2.5 w-2.5" />
+              {formatHouse(player.revealedHouse)}
+            </span>
+          )}
+          {player.finalScore !== null && (
+            <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 font-bold text-emerald-100">
+              {player.finalScore} pts
+            </span>
+          )}
+        </div>
+
+        {player.playedCards.length > 0 && (
+          <div className="mt-1 flex flex-wrap gap-1">
+            {player.playedCards.map((c) => {
+              const style = CATEGORY_STYLES[c.category];
+              return (
+                <span
+                  key={c.id}
+                  className={`inline-flex items-center gap-0.5 rounded border px-1 py-0.5 text-[0.58rem] font-semibold ${style.badge}`}
+                >
+                  <CategoryIcon category={c.category} className="h-2.5 w-2.5" />
+                  {formatCardLabel(c)}
+                </span>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </Tag>
   );
 }
@@ -144,7 +211,6 @@ function computeSeatRingPositions(
 
   return players.map((player, i) => {
     const rel = (i - offset + n) % n;
-    // Start at bottom (PI/2) and proceed clockwise around the ring
     const angle = Math.PI / 2 + (rel / n) * Math.PI * 2;
     const rx = n >= 9 ? 43 : 41;
     const ry = n >= 9 ? 42 : 40;
@@ -171,7 +237,7 @@ export function SeatTable({
   const ringSeats = computeSeatRingPositions(players, selfId);
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-2 md:block md:overflow-hidden md:p-0">
+    <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-2 md:block md:overflow-hidden md:p-0">
       {/* Phone layout (< md): responsive seat grid */}
       <div
         data-testid="phone-seat-grid"
@@ -200,7 +266,7 @@ export function SeatTable({
         {/* Subtle decorative table ring */}
         <div
           aria-hidden="true"
-          className="absolute left-1/2 top-1/2 h-[74%] w-[78%] -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-500/15 bg-stone-950/35 shadow-inner"
+          className="absolute left-1/2 top-1/2 h-[74%] w-[78%] -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-300/20 bg-stone-950/30 shadow-inner"
         />
 
         {/* Percentage-positioned seats for 4-11 players */}
@@ -229,7 +295,7 @@ export function SeatTable({
       </div>
 
       {/* Single mounted Center Action Panel: stacked below grid on phones, centered inside ring on md+ */}
-      <div className="mx-auto w-full max-w-xl pb-2 md:absolute md:left-1/2 md:top-1/2 md:z-20 md:max-h-[62%] md:w-[min(34rem,56%)] md:max-w-none md:-translate-x-1/2 md:-translate-y-1/2 md:overflow-y-auto md:px-1 md:pb-0">
+      <div className="mx-auto w-full max-w-xl pb-2 md:absolute md:left-1/2 md:top-1/2 md:z-20 md:max-h-[70%] md:w-[min(32rem,51%)] md:max-w-none md:-translate-x-1/2 md:-translate-y-1/2 md:overflow-y-auto md:px-1 md:pb-0">
         {centerContent}
       </div>
     </div>

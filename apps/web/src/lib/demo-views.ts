@@ -86,6 +86,8 @@ export interface DemoFixture {
   view: PlayerGameView;
   playerId: string;
   openGuidebook?: boolean;
+  guidebookTab?: 'cards' | 'rules';
+  openTutorial?: boolean;
   explainCard?: NinjaCard;
 }
 
@@ -333,6 +335,7 @@ export function getDemoFixture(screen: string): DemoFixture | null {
       return {
         playerId: 'p-1',
         openGuidebook: true,
+        guidebookTab: 'rules',
         view: {
           ...base,
           phase: 'NIGHT_SPY',
@@ -343,6 +346,36 @@ export function getDemoFixture(screen: string): DemoFixture | null {
             alreadyDeclared: false,
             matchingCardIds: ['spy-2'],
           },
+        },
+      };
+
+    case 'guidebook-cards':
+      return {
+        playerId: 'p-1',
+        openGuidebook: true,
+        guidebookTab: 'cards',
+        view: {
+          ...base,
+          phase: 'NIGHT_SPY',
+          nightStep: 'DECLARE',
+          prompt: {
+            kind: 'DECLARE_PHASE',
+            canAct: true,
+            alreadyDeclared: false,
+            matchingCardIds: ['spy-2'],
+          },
+        },
+      };
+
+    case 'tutorial':
+      return {
+        playerId: 'p-1',
+        openTutorial: true,
+        view: {
+          ...base,
+          phase: 'HOUSE_VIEW',
+          submissionProgress: { submitted: 2, total: 7 },
+          prompt: { kind: 'HOUSE_VIEW', ready: false },
         },
       };
 

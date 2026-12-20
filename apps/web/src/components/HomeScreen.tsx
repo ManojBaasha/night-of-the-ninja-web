@@ -1,18 +1,26 @@
 import { useState } from 'react';
+import { motion } from 'motion/react';
+import { ShurikenTokenIcon } from './PhaseIcon.js';
 import { TableBackground } from './TableBackground.js';
 
 interface HomeScreenProps {
   initialName: string;
   initialRoomCode?: string;
+  muted: boolean;
+  onToggleMute: () => void;
   onEnterRoom: (roomCode: string, name: string, rejoinCode?: string) => void;
   onOpenGuidebook: () => void;
+  onOpenTutorial: () => void;
 }
 
 export function HomeScreen({
   initialName,
   initialRoomCode = '',
+  muted,
+  onToggleMute,
   onEnterRoom,
   onOpenGuidebook,
+  onOpenTutorial,
 }: HomeScreenProps) {
   const [name, setName] = useState(initialName);
   const [roomCode, setRoomCode] = useState(initialRoomCode);
@@ -75,17 +83,23 @@ export function HomeScreen({
 
   return (
     <div className="safe-shell relative flex flex-col items-center justify-center px-4 py-8">
-      <TableBackground />
+      <TableBackground mood="night" />
 
-      <div className="w-full max-w-md space-y-6 rounded-2xl border border-stone-700/80 bg-stone-950/90 p-6 shadow-2xl backdrop-blur-md">
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3 }}
+        className="relative z-10 w-full max-w-md space-y-5 rounded-2xl border border-amber-300/30 bg-stone-950/82 p-6 shadow-2xl backdrop-blur-md"
+      >
         <div className="text-center">
-          <p className="text-xs font-semibold uppercase tracking-[0.25em] text-amber-400">
-            4–11 Players · Social Deduction
-          </p>
-          <h1 className="mt-1 text-3xl font-black tracking-tight text-stone-50">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.22em] text-amber-300">
+            <ShurikenTokenIcon className="h-4 w-4" />
+            <span>4–11 Players · Social Deduction</span>
+          </div>
+          <h1 className="font-brush mt-1.5 text-4xl text-stone-50 drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]">
             Night of the Ninja
           </h1>
-          <p className="mt-1 text-xs text-stone-400">
+          <p className="mt-1 text-xs text-stone-300">
             House Lotus vs. House Crane · First to 10 Honor wins
           </p>
         </div>
@@ -101,12 +115,12 @@ export function HomeScreen({
               maxLength={32}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Kenji"
-              className="mt-1 w-full rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-2.5 text-sm text-stone-100 placeholder:text-stone-500 focus:border-amber-400 focus:outline-none"
+              className="mt-1 w-full rounded-xl border border-stone-700 bg-stone-900/90 px-3.5 py-2.5 text-sm text-stone-100 placeholder:text-stone-500 focus:border-amber-400 focus:outline-none"
             />
           </label>
 
           {error && (
-            <div className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
+            <div className="rounded-lg border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-200">
               {error}
             </div>
           )}
@@ -121,9 +135,9 @@ export function HomeScreen({
           </button>
         </div>
 
-        <div className="relative flex items-center py-1">
+        <div className="relative flex items-center py-0.5">
           <div className="flex-1 border-t border-stone-800" />
-          <span className="px-3 text-[0.68rem] uppercase tracking-widest text-stone-500">
+          <span className="px-3 text-[0.68rem] uppercase tracking-widest text-stone-400">
             or join with code
           </span>
           <div className="flex-1 border-t border-stone-800" />
@@ -139,7 +153,7 @@ export function HomeScreen({
             }
             placeholder="ABCD"
             aria-label="4-letter room code"
-            className="w-28 rounded-xl border border-stone-700 bg-stone-900 px-3 py-2.5 text-center font-mono text-base font-bold uppercase tracking-[0.25em] text-amber-200 placeholder:text-stone-600 focus:border-amber-400 focus:outline-none"
+            className="w-28 rounded-xl border border-stone-700 bg-stone-900/90 px-3 py-2.5 text-center font-mono text-base font-bold uppercase tracking-[0.25em] text-amber-200 placeholder:text-stone-600 focus:border-amber-400 focus:outline-none"
           />
           <button
             type="submit"
@@ -149,7 +163,7 @@ export function HomeScreen({
           </button>
         </form>
 
-        <div className="space-y-2 pt-1 text-center">
+        <div className="space-y-2 text-center">
           <button
             type="button"
             onClick={() => setShowRejoin((v) => !v)}
@@ -183,16 +197,31 @@ export function HomeScreen({
           )}
         </div>
 
-        <div className="flex justify-center pt-1">
+        <div className="flex flex-wrap justify-center gap-2 border-t border-stone-800/80 pt-3">
           <button
             type="button"
             onClick={onOpenGuidebook}
-            className="rounded-lg border border-stone-700 bg-stone-900/80 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-stone-800"
+            className="rounded-lg border border-stone-700 bg-stone-900/85 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-stone-800"
           >
-            Open Guidebook & Rules
+            Rulebook
+          </button>
+          <button
+            type="button"
+            onClick={onOpenTutorial}
+            className="rounded-lg border border-stone-700 bg-stone-900/85 px-3 py-1.5 text-xs font-semibold text-stone-200 hover:bg-stone-800"
+          >
+            Quick Guide
+          </button>
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-label={muted ? 'Unmute sound' : 'Mute sound'}
+            className="rounded-lg border border-stone-700 bg-stone-900/85 px-3 py-1.5 text-xs font-semibold text-stone-200 hover:bg-stone-800"
+          >
+            {muted ? 'Sound: Off' : 'Sound: On'}
           </button>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

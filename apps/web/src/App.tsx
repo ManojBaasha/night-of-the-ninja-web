@@ -1,10 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { GameTable } from './components/GameTable.js';
 import { GuidebookModal } from './components/GuidebookModal.js';
 import { HomeScreen } from './components/HomeScreen.js';
 import { LobbyScreen } from './components/LobbyScreen.js';
 import { SeatMenuModal } from './components/SeatMenuModal.js';
+import {
+  hasSeenTutorial,
+  TutorialOverlay,
+} from './components/TutorialOverlay.js';
 import { useGameRoom } from './hooks/useGameRoom.js';
+import { soundManager } from './lib/audio.js';
 import { getDemoFixture } from './lib/demo-views.js';
 import {
   getDemoScreenFromUrl,
@@ -28,13 +33,29 @@ export function App() {
   const [guidebookOpen, setGuidebookOpen] = useState<boolean>(
     () => Boolean(demoFixture?.openGuidebook),
   );
+  const [tutorialOpen, setTutorialOpen] = useState<boolean>(
+    () => Boolean(demoFixture?.openTutorial),
+  );
   const [seatMenuOpen, setSeatMenuOpen] = useState(false);
+  const [muted, setMuted] = useState<boolean>(() => soundManager.isMuted());
 
   const room = useGameRoom(
     demoFixture ? null : roomCode,
     playerName,
     initialRejoinCode,
   );
+
+  // Auto-open the short skippable first-game tutorial the first time a player enters an active round
+  useEffect(() => {
+    if (demoFixture) return;
+    if (room.view && room.view.phase !== 'LOBBY' && !hasSeenTutorial()) {
+      setTutorialOpen(true);
+    }
+  }, [demoFixture, room.view?.phase]);
+
+  const handleToggleMute = () => {
+    setMuted(soundManager.toggleMute());
+  };
 
   const handleEnterRoom = (code: string, name: string, rejoinCode?: string) => {
     savePlayerName(name);
@@ -60,6 +81,8 @@ export function App() {
             view={demoFixture.view}
             playerId={demoFixture.playerId}
             error={null}
+            muted={muted}
+            onToggleMute={handleToggleMute}
             onAction={() => {}}
             onOpenGuidebook={() => setGuidebookOpen(true)}
             onOpenSeatMenu={() => setSeatMenuOpen(true)}
@@ -71,6 +94,8 @@ export function App() {
             playerId={demoFixture.playerId}
             secondsLeft={demoFixture.view.deadline !== null ? 14 : null}
             error={null}
+            muted={muted}
+            onToggleMute={handleToggleMute}
             onAction={() => {}}
             onOpenGuidebook={() => setGuidebookOpen(true)}
             onOpenSeatMenu={() => setSeatMenuOpen(true)}
@@ -80,7 +105,12 @@ export function App() {
         )}
         <GuidebookModal
           open={guidebookOpen}
+          initialTab={demoFixture.guidebookTab ?? 'cards'}
           onClose={() => setGuidebookOpen(false)}
+        />
+        <TutorialOverlay
+          open={tutorialOpen}
+          onClose={() => setTutorialOpen(false)}
         />
         <SeatMenuModal
           open={seatMenuOpen}
@@ -103,7 +133,7 @@ export function App() {
     return (
       <div className="safe-shell flex flex-col items-center justify-center px-4 text-center">
         <div className="max-w-sm space-y-4 rounded-2xl border border-rose-500/40 bg-stone-950 p-6 shadow-2xl">
-          <h1 className="text-lg font-bold text-rose-200">
+          <h1 className="font-brush text-xl text-rose-200">
             {room.kickedReason ? 'Removed from Room' : 'Seat Moved to Another Device'}
           </h1>
           <p className="text-sm text-stone-300">
@@ -128,12 +158,19 @@ export function App() {
         <HomeScreen
           initialName={playerName}
           initialRoomCode={prefillCode}
+          muted={muted}
+          onToggleMute={handleToggleMute}
           onEnterRoom={handleEnterRoom}
           onOpenGuidebook={() => setGuidebookOpen(true)}
+          onOpenTutorial={() => setTutorialOpen(true)}
         />
         <GuidebookModal
           open={guidebookOpen}
           onClose={() => setGuidebookOpen(false)}
+        />
+        <TutorialOverlay
+          open={tutorialOpen}
+          onClose={() => setTutorialOpen(false)}
         />
       </>
     );
@@ -143,7 +180,7 @@ export function App() {
   if (!room.view) {
     return (
       <div className="safe-shell flex flex-col items-center justify-center gap-3 px-4 text-center">
-        <p className="font-mono text-xl font-bold tracking-[0.25em] text-amber-300">
+        <p className="font-brush text-2xl tracking-[0.2em] text-amber-300">
           {roomCode}
         </p>
         <p className="text-sm text-stone-300">
@@ -171,6 +208,8 @@ export function App() {
           view={room.view}
           playerId={room.playerId}
           error={room.error}
+          muted={muted}
+          onToggleMute={handleToggleMute}
           onAction={room.sendAction}
           onOpenGuidebook={() => setGuidebookOpen(true)}
           onOpenSeatMenu={() => setSeatMenuOpen(true)}
@@ -182,6 +221,8 @@ export function App() {
           playerId={room.playerId}
           secondsLeft={room.secondsLeft}
           error={room.error}
+          muted={muted}
+          onToggleMute={handleToggleMute}
           onAction={room.sendAction}
           onOpenGuidebook={() => setGuidebookOpen(true)}
           onOpenSeatMenu={() => setSeatMenuOpen(true)}
@@ -191,6 +232,10 @@ export function App() {
       <GuidebookModal
         open={guidebookOpen}
         onClose={() => setGuidebookOpen(false)}
+      />
+      <TutorialOverlay
+        open={tutorialOpen}
+        onClose={() => setTutorialOpen(false)}
       />
       <SeatMenuModal
         open={seatMenuOpen}
