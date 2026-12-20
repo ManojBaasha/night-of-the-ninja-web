@@ -1,4 +1,5 @@
-// Browser playthroughs (docs/browser-playthroughs.md). Milestone 5: B1.
+// Browser playthroughs (docs/browser-playthroughs.md). Milestone 5: B1, with a
+// per-seat audit of every room payload and realtime frame each phone received.
 //   pnpm test:play                 headless Chrome
 //   pnpm test:play:headed          visible browser
 //   pnpm test:play --grep B1       single case
@@ -15,7 +16,60 @@ const viewports = [{ width: 320, height: 568 }, { width: 390, height: 844 }, { w
 const STALL_MS = 45_000;
 const MATCH_MS = 20 * 60_000;
 
-type Seat = { page: Page; username: string; errors: string[]; actions: number; branches: Set<string>; timeline: string[] };
+type Seat = {
+  page: Page; username: string; errors: string[]; actions: number; branches: Set<string>; timeline: string[];
+  payloads: unknown[]; frames: string[];
+};
+
+const forbiddenKeys = ["rng", "deck", "spent", "commits", "checkpoint", "masked", "cursor", "barrier", "seed", "stats"];
+
+type AuditedView = {
+  selfId: string;
+  privateSelf: null | {
+    you: number; phase: string; players: { id: string }[]; hand: { id: string }[];
+    myCommit: { card: string | null } | null; recap: unknown;
+    observations: ({ kind: string; cards?: { id: string }[]; gave?: { id: string }; got?: { id: string } })[];
+  };
+};
+
+/** P1–P3 on the wire: a seat may only ever receive charm IDs it holds, committed or legitimately observed. */
+function auditPayloads(seat: Seat) {
+  const selves = new Set<string>();
+  let views = 0;
+  for (const body of seat.payloads) {
+    const text = JSON.stringify(body);
+    for (const key of forbiddenKeys) expect(text, `${seat.username}: forbidden key ${key}`).not.toContain(`"${key}":`);
+    const view = ((body as { view?: unknown }).view ?? body) as AuditedView;
+    if (!view || typeof view !== "object" || !("selfId" in view)) {
+      expect(text.match(/"c\d{2}"/g) ?? [], `${seat.username}: charm id outside a view`).toEqual([]);
+      continue;
+    }
+    views++;
+    selves.add(view.selfId);
+    const self = view.privateSelf;
+    if (!self) {
+      expect(text.match(/"c\d{2}"/g) ?? []).toEqual([]);
+      continue;
+    }
+    expect(self.players[self.you].id).toBe(view.selfId);
+    const allowed = new Set(self.hand.map(({ id }) => id));
+    if (self.myCommit?.card) allowed.add(self.myCommit.card);
+    for (const note of self.observations) {
+      for (const card of note.cards ?? []) allowed.add(card.id);
+      if (note.gave) allowed.add(note.gave.id);
+      if (note.got) allowed.add(note.got.id);
+    }
+    for (const match of text.matchAll(/"(c\d{2})"/g)) {
+      expect(allowed.has(match[1]), `${seat.username}: unauthorized charm id during ${self.phase}`).toBe(true);
+    }
+    if (self.phase !== "recap" && self.phase !== "ended") expect(self.recap).toBeNull();
+  }
+  expect(selves.size, `${seat.username}: one identity per seat`).toBe(1);
+  for (const frame of seat.frames) {
+    expect(frame).not.toMatch(/"c\d{2}"|privateSelf|"hand"|allegiance/);
+  }
+  return { views, frames: seat.frames.length };
+}
 
 async function openSeat(browser: Browser, index: number): Promise<Seat> {
   const context = await browser.newContext({ viewport: viewports[index % 3], isMobile: true, hasTouch: true });
@@ -25,7 +79,21 @@ async function openSeat(browser: Browser, index: number): Promise<Seat> {
   page.setDefaultNavigationTimeout(30_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(`${error.name}: ${error.message}`));
-  return { page, username: `Play${index}_${randomBytes(5).toString("hex")}`, errors, actions: 0, branches: new Set(), timeline: [] };
+  const payloads: unknown[] = [];
+  const frames: string[] = [];
+  // Capture exactly what this phone receives: room reads, command acknowledgements and socket frames.
+  page.on("response", (response) => {
+    if (!/\/api\/rooms\/[0-9a-f-]{36}(\/commands)?$/.test(new URL(response.url()).pathname)) return;
+    if (!(response.headers()["content-type"] ?? "").includes("application/json")) return;
+    response.json().then((body) => payloads.push(body), () => {});
+  });
+  page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => {
+    if (typeof payload === "string") frames.push(payload);
+  }));
+  return {
+    page, username: `Play${index}_${randomBytes(5).toString("hex")}`, errors, actions: 0, branches: new Set(), timeline: [],
+    payloads, frames,
+  };
 }
 
 async function signUp(seat: Seat, index: number) {
@@ -79,6 +147,11 @@ async function decide(seat: Seat, turn: number): Promise<"done" | "acted" | "wai
     seat.branches.add(branch);
     seat.actions += 1;
     await expect.poll(() => instruction(seat.page), { timeout: 15_000 }).not.toBe(before);
+    const hide = m.getByRole("button", { name: "Hide", exact: true });
+    if (await hide.isVisible()) {
+      await hide.click();
+      seat.branches.add("hide");
+    }
     return "acted" as const;
   };
 
@@ -183,6 +256,12 @@ test("B1 four players finish a match from signup to results", async ({ browser }
     }
     await host.page.getByRole("button", { name: "Start match" }).click();
     for (const seat of seats) await expect(seat.page).toHaveURL(new RegExp(`/play/${roomId}$`), { timeout: 20_000 });
+    for (const seat of seats) {
+      const m = main(seat.page);
+      await expect(m.getByText("Your side and charms are covered.")).toBeVisible({ timeout: 20_000 });
+      await expect(m.getByRole("list", { name: "Your charms" })).toHaveCount(0);
+      await expect(m.getByText(/^You are a/)).toHaveCount(0);
+    }
 
     // Independent decision loops, one per phone. Any progress anywhere resets the stall clock.
     let lastProgress = Date.now();
@@ -227,10 +306,13 @@ test("B1 four players finish a match from signup to results", async ({ browser }
       await sql.end();
     }
 
+    const audited = seats.map((seat) => auditPayloads(seat));
+    expect(audited.every(({ views }) => views > 0)).toBe(true);
     const branches = new Set(seats.flatMap((seat) => [...seat.branches]));
     console.log(JSON.stringify({
       case: "B1", seats: 4, durationSec: Math.round((Date.now() - started) / 1000),
       actions: seats.reduce((sum, seat) => sum + seat.actions, 0), branches: [...branches].sort(),
+      auditedViews: audited.map(({ views }) => views), auditedFrames: audited.map(({ frames }) => frames),
     }));
     expect(seats.flatMap((seat) => seat.errors)).toEqual([]);
   } finally {

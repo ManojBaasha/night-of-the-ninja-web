@@ -1,6 +1,6 @@
 # Implementation handoff
 
-Current state: milestone 5 integration code is on branch `feature/original-game-engine`. Lanterns & Moths ([contract](docs/moonlit-game.md)) is wired into the room service, results storage and the play screen. Local Supabase now runs under Docker Desktop. The Supabase integration suite, the full browser suite and the B1 playthrough pass against the production build. Gate 5 is **partly passed**: integrated P1–P8 per-seat payload review and the in-match F-cases (F3, F5, F6, F8–F11, F14) are still unrun. F1 is an intermittent timing failure that also occurs on `main`.
+Current state: milestone 5 integration code is on branch `feature/original-game-engine`. Lanterns & Moths ([contract](docs/moonlit-game.md)) is wired into the room service, results storage and the play screen. Local Supabase now runs under Docker Desktop. The Supabase integration suite, the full browser suite and the B1 playthrough pass against the production build. Gate 5's automated checks pass: P1–P8, F1–F11 and F14 with the real engine, and B1 to visible results after a production build. Physical devices, hosted checks, F12 and physical F13 belong to Gate 6. The lobby F1 test is an intermittent timing failure that also occurs on `main`.
 
 | Milestone | Deliverable | Entry condition |
 |---|---|---|
@@ -8,7 +8,7 @@ Current state: milestone 5 integration code is on branch `feature/original-game-
 | [2](prompts/02.md) | Private rooms and test adapter | Complete |
 | [3](prompts/03.md) | Realtime and reconnect | Complete |
 | [4](prompts/04.md) | Lanterns & Moths reducer and projections | Implemented; unit, projection and simulation checks pass |
-| [5](prompts/05.md) | Private game integration | Integration and B1 pass; P1–P8 payload review and in-match F-cases pending |
+| [5](prompts/05.md) | Private game integration | Gate 5 automated checks pass; physical devices pending |
 | [6](prompts/06.md) | Results UI and release checks | Gate 5 passes |
 
 Use the [Lanterns & Moths engine contract](docs/moonlit-game.md) for rules, private views and acceptance fixtures, with [visibility](docs/visibility.md) for departures and phone presentation. Prompts 04–06 still name the tabletop files; read “docs/game.md / docs/scenarios.md” in them as docs/moonlit-game.md. The tabletop contract in docs/game.md is historical and must not be implemented. Balance values (Moth counts, charm mix, awards, 10-ember target) are first-draft and should be playtested.
@@ -238,3 +238,64 @@ Built on `5ee36cd`, on the same branch. No hosted changes, purchases or changes 
 | `pnpm test:sim` | Not rerun. Engine unchanged since 8,000/8,000. |
 
 **Next steps:** add an observer-side capture of each seat's `privateSelf` during B1 and check P1–P8. Add in-match departure, background and reconnect cases (F3, F5, F6, F8–F11, F14). Decide with the repository owners whether F1's 8 s poll window should widen; it is a pre-existing test on `main`. Physical devices and hosted checks are still pending.
+
+### 2026-12-20 · Milestone 5 · Gate 5 privacy and recovery cases
+
+Built on `aa73b85`, on the same branch. Test-only changes: no application code changed. No hosted changes, purchases or changes to `main`.
+
+- **Server cases** — new `tests/integration/gate5.test.ts`, 17 cases through `roomService` with the real engine and local Supabase. "Two worlds" fixtures rewrite the canonical match row in the local database (hands, allegiances, embers), then compare every seat's integrated room view. Revisions and the fresh random step IDs are stripped before comparing. Every captured view goes through one audit:
+  - no canonical-only keys (`rng`, `deck`, `spent`, `commits`, `checkpoint`, `masked`, `cursor`, `barrier`, `seed`, `stats`);
+  - every charm ID in a seat's payload is in its own hand, its own commitment or its own Mirror/trade notes;
+  - no recap before recap;
+  - progress is aggregate only.
+- **Browser cases** — new `tests/e2e/gate5.spec.ts` (F1 and F2 on `/play` during a live match, plus HTTP-boundary P6/P8). B1 in `tests/e2e/play.spec.ts` now records every room read, command acknowledgement and realtime frame each phone received and applies the same audit; realtime frames must carry no charm IDs, hands, sides or private views. B1 also checks that covered trays expose no side or charm faces to the accessibility tree, and uses each player's own Hide control.
+- **Interpreting tabletop-worded cases.** docs/security-and-privacy-tests.md and docs/failure-recovery.md were written for the historical tabletop game. Each case was tested through its closest Lanterns & Moths mechanism without changing any rule:
+
+  | Tabletop wording | Tested as |
+  |---|---|
+  | P2 Shapeshifter swap | Mirror trade |
+  | P3 Mystic sample | Lantern reading |
+  | P4 declaration eligibility | Self-only versus targeted hands, and pass versus play |
+  | P7 reveal, death, redeal | Council exile, departure, redeal |
+  | F6 lethal reaction | None in this game; covered the Mirror pause and council instead |
+  | F10 "rebuild Houses" | Fresh allegiances on redeal |
+
+  At 4→3 the room service offers an abandon vote rather than a retirement vote, because the match would drop below four seats. This is the existing milestone 3 behavior; F10 now asserts it.
+
+#### Actual checks
+
+| Case | What ran | Outcome |
+|---|---|---|
+| P1 | Changing one hidden hand card, and separately one allegiance, at 4 seats | Only the owner's view changed. Restoring the row restored every view. |
+| P2 | Lantern on a Lantern versus a Moth subject; two different Mirror trades | Only actor and subject differed, then only Mirror actor and target. Public `traded: true` was identical. Non-participants got no trade or Mirror notes. |
+| P3/P4 | Self-only hand versus targeted hand; seat passes versus plays | The opening barrier had an identical public shape for every seat with no auto-lock. Bystanders' views were identical whether the seat passed or played. Only the aggregate `progress` changed, with no queue or events before reveal. |
+| P5 | Existing identity/delivery P5 tests, plus the covered-tray check in B1 | Pass. |
+| P6 | Outsider and forfeited seat during play (service and HTTP) | 403 `SEAT_UNAVAILABLE` for view, topic and heartbeat; topic rotated; HTTP body `{code}` only. |
+| P7 (with F10) | Lantern note and Ember, then departure and redeal; exile, then departure at recap | Notes and events cleared at the redeal. The public exile fact stayed through the recap departure and cleared at the next deal. |
+| P8 | Unheld card, Lantern on self, on a retired seat and on an unknown user; Veil with a target; wrong phase; wrong actor in a Mirror pause; stale step; extra payload field | Specific `GAME_*`, `ROOM_CHANGED` or schema rejections. Error objects carry only `status`/`code` (HTTP: `{code}`). Canonical state, entropy and step were byte-identical afterwards. |
+| Full-match audit | Mixed random policy at 5 seats from 3 embers through standings | Every seat's view at every step passed the audit; standings identical; 5 result rows. |
+| F1, F2 in play (browser) | Dropped signal, real socket loss, delayed old snapshot on `/play` | Heartbeat showed "1 of 4 locked in" without the signal; polling and resubscribe; the late older snapshot did not replace the newer locked-in view. |
+| F3 | Replayed lost `GAME` acknowledgement; changed payload with the same request ID | Same receipt, state unchanged; `REQUEST_ID_REUSED`. |
+| F4 | Host offline 59 s then 60 s mid-match | Transfer at 60 s only; match state untouched; returning host sees an identical private view. |
+| F5 | Reconnect versus deciding retirement vote, both orders, under a real row lock | Reconnect first: vote invalidated, match untouched. Retirement first: one adapter call, redeal for 4 with fresh entropy, old seat denied. |
+| F6 | Interrupting each pick, inspection, Mirror pause, vote and recap (30 s away, then lost acknowledgements) | Identical pending screen and step; state and entropy unchanged by reads; replays acknowledged; second submissions rejected. |
+| F7 | Two tabs of one account submitting different choices at once | Exactly one commitment; the other got `GAME_NOT_REQUIRED`. |
+| F8 | 11 simultaneous commits | Dispatch spread 0.2–0.3 ms, completion within 231–324 ms over three runs; one transition, 11 reveals, no lost picks. Recorded in ignored `test-results/gate5-f8.json`. |
+| F9 | Injected failure while writing results on the final move, then retry and replay | Full rollback (state, match `live`, no rows, room still playing); retry wrote exactly 4 rows; replay changed nothing. |
+| F10 | 6→5 by retirement vote mid-round 2, 5→4 by forfeit at recap, 4→3 mid-round 3 | Ember gain undone to the round checkpoint, round-1 awards kept, 2 Moths for 5. Awards kept and round 3 started once the rest had confirmed. 4→3 voided: match `void`, state null, no result rows. |
+| F11 | Two missing seats; all offline then one returns | One atomic retirement for both and one redeal for 5. No automatic abandonment; the sole returner's vote voided the match with no results. |
+| F14 | Old-match command after REOPEN and after a new START | `ROOM_CHANGED` both times; new match state and old results unchanged; old state null. |
+
+Commands and results:
+- `pnpm lint`, `pnpm typecheck` and `pnpm build`: exit 0.
+- `pnpm test`: 84 passed.
+- `pnpm test:integration`: 38 passed (21 existing and 17 new), six consecutive runs after the fix below.
+- Final `pnpm test:e2e`: **exit 0, 25/25**. B1 took 53 s and 82 actions with every charm, trade, keep, vote, abstain, hide and continue branch. It audited 250 views and 166 realtime frames across 4 seats. A separate run of `gate5.spec.ts` and `play.spec.ts` also passed 4/4.
+
+**First failures and fixes.**
+- The first Gate 5 run failed 2 of 17. The mixed match ended without a recap because Ember bonuses carried a seat past 10 in round 1; it now starts from 3 embers. F10 expected a retirement vote at 4→3, where the service correctly offers an abandon vote; F10 now asserts the abandon vote.
+- A browser-test edit was misapplied by a scripted `String.replace` (`$` patterns), so the file was restored from Git and reapplied.
+- In full runs, F6 failed once (error not captured) and F10 failed once with `No spare bell outside hands`. The hand-rigging fixture could only draw from the deck or spent pile, and it was rigging passing seats needlessly. Those swaps were removed and the fixture now falls back to another seat's hand; P1 picks a swap kind that is still in the deck, so only one owner changes. That is the identified cause for F10 and the likely cause for F6. Six consecutive full runs then passed.
+- **Mutation check:** temporarily projecting the next seat's hand in `src/game/project.ts` failed 11 of 17 Gate 5 cases. The file was restored and the diff verified clean.
+
+**Pending:** physical iOS Safari and Android Chrome; hosted Auth and HTTPS; F12 (two 11-seat rooms) and physical F13 at Gate 6; B2–B6 playthroughs and the release report (milestone 6). F1's 8 s poll window in the existing lobby test is still a decision for the repository owners. Balance values are still untested with real players.
