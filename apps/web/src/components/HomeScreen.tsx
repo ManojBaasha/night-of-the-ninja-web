@@ -1,26 +1,36 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
+import type { AuthUser } from '@notn/shared';
+import { buildResponsiveSrcSet, getStandeeArtBase } from '../lib/theme.js';
 import { ShurikenTokenIcon } from './PhaseIcon.js';
 import { TableBackground } from './TableBackground.js';
 
 interface HomeScreenProps {
   initialName: string;
   initialRoomCode?: string;
+  currentUser: AuthUser | null;
   muted: boolean;
   onToggleMute: () => void;
   onEnterRoom: (roomCode: string, name: string, rejoinCode?: string) => void;
   onOpenGuidebook: () => void;
   onOpenTutorial: () => void;
+  onOpenAuth: () => void;
+  onOpenProfile: () => void;
+  onOpenLeaderboard: () => void;
 }
 
 export function HomeScreen({
   initialName,
   initialRoomCode = '',
+  currentUser,
   muted,
   onToggleMute,
   onEnterRoom,
   onOpenGuidebook,
   onOpenTutorial,
+  onOpenAuth,
+  onOpenProfile,
+  onOpenLeaderboard,
 }: HomeScreenProps) {
   const [name, setName] = useState(initialName);
   const [roomCode, setRoomCode] = useState(initialRoomCode);
@@ -29,21 +39,25 @@ export function HomeScreen({
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const effectiveName = currentUser ? currentUser.displayName : name.trim();
+
   const handleCreate = async () => {
-    const trimmed = name.trim();
-    if (!trimmed) {
+    if (!effectiveName) {
       setError('Enter your display name first.');
       return;
     }
     setError(null);
     setCreating(true);
     try {
-      const res = await fetch('/api/rooms', { method: 'POST' });
+      const res = await fetch('/api/rooms', {
+        method: 'POST',
+        credentials: 'include',
+      });
       if (!res.ok) throw new Error('Could not create room.');
       const data = (await res.json()) as { roomCode: string };
-      onEnterRoom(data.roomCode, trimmed);
+      onEnterRoom(data.roomCode, effectiveName);
     } catch {
-      setError('Could not reach the game server. Make sure wrangler dev is running.');
+      setError('Could not reach the game server. Please try again in a moment.');
     } finally {
       setCreating(false);
     }
@@ -51,9 +65,8 @@ export function HomeScreen({
 
   const handleJoin = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = name.trim();
     const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z]/g, '');
-    if (!trimmed) {
+    if (!effectiveName) {
       setError('Enter your display name first.');
       return;
     }
@@ -62,7 +75,7 @@ export function HomeScreen({
       return;
     }
     setError(null);
-    onEnterRoom(cleanCode, trimmed);
+    onEnterRoom(cleanCode, effectiveName);
   };
 
   const handleRejoin = (e: React.FormEvent) => {
@@ -78,7 +91,7 @@ export function HomeScreen({
       return;
     }
     setError(null);
-    onEnterRoom(cleanRoom, name.trim() || 'Player', cleanRejoin);
+    onEnterRoom(cleanRoom, effectiveName || 'Player', cleanRejoin);
   };
 
   return (
@@ -104,20 +117,69 @@ export function HomeScreen({
           </p>
         </div>
 
+        {/* Account strip */}
+        {currentUser ? (
+          <div className="paper-panel-subtle relative flex items-center justify-between gap-2.5 rounded-xl border border-gold-seal/55 px-3 py-2.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-gold-seal/55 bg-gradient-to-b from-moon-cream/35 via-night-mist/35 to-night-deep/60 p-0.5">
+                <img
+                  src={`${getStandeeArtBase(currentUser.avatarStandee - 1)}-320.webp`}
+                  srcSet={buildResponsiveSrcSet(
+                    getStandeeArtBase(currentUser.avatarStandee - 1),
+                  )}
+                  sizes="40px"
+                  alt=""
+                  className="h-full w-full rounded object-contain"
+                />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[0.62rem] font-semibold uppercase tracking-widest text-gold-bright">
+                  Signed In
+                </p>
+                <p className="truncate text-sm font-bold text-moon-cream">
+                  {currentUser.displayName}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className="btn-tab btn-tab-gold shrink-0 px-3 py-1.5 text-xs"
+            >
+              Profile
+            </button>
+          </div>
+        ) : (
+          <div className="paper-panel-subtle relative flex items-center justify-between gap-2 rounded-xl border border-night-rim/55 px-3 py-2">
+            <p className="text-xs text-moon-muted">
+              Track stats &amp; auto-rejoin seats
+            </p>
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="btn-tab btn-tab-gold shrink-0 px-3 py-1.5 text-xs"
+            >
+              Sign In / Sign Up
+            </button>
+          </div>
+        )}
+
         <div className="relative space-y-3">
-          <label className="block">
-            <span className="text-xs font-semibold uppercase tracking-wider text-moon-muted">
-              Your Name
-            </span>
-            <input
-              type="text"
-              value={name}
-              maxLength={32}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Kenji"
-              className="paper-input mt-1 w-full px-3.5 py-2.5 text-sm"
-            />
-          </label>
+          {!currentUser && (
+            <label className="block">
+              <span className="text-xs font-semibold uppercase tracking-wider text-moon-muted">
+                Guest Name
+              </span>
+              <input
+                type="text"
+                value={name}
+                maxLength={32}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Kenji"
+                className="paper-input mt-1 w-full px-3.5 py-2.5 text-sm"
+              />
+            </label>
+          )}
 
           {error && (
             <div className="rounded-lg border border-seal-crimson/70 bg-seal-crimson/25 px-3 py-2 text-xs text-moon-cream">
@@ -200,8 +262,15 @@ export function HomeScreen({
         <div className="relative flex flex-wrap justify-center gap-2 border-t border-night-rim/45 pt-3.5">
           <button
             type="button"
-            onClick={onOpenGuidebook}
+            onClick={onOpenLeaderboard}
             className="btn-tab btn-tab-gold px-3 py-1.5 text-xs"
+          >
+            Leaderboard
+          </button>
+          <button
+            type="button"
+            onClick={onOpenGuidebook}
+            className="btn-tab px-3 py-1.5 text-xs"
           >
             Rulebook
           </button>

@@ -190,6 +190,12 @@ function cloneGameState(prev: GameState): GameState {
       ? prev.finalStandings.map((s) => ({ ...s, tokens: [...s.tokens] }))
       : null,
     eliminations: { ...prev.eliminations },
+    matchStats: Object.fromEntries(
+      Object.entries(prev.matchStats ?? {}).map(([pid, s]) => [
+        pid,
+        { ...s, cardsPlayed: { ...s.cardsPlayed } },
+      ]),
+    ),
     log: [...prev.log],
   };
 }
@@ -277,6 +283,8 @@ export function applyAction(
         id: action.playerId,
         name: action.name,
         seat,
+        avatarStandee: action.avatarStandee ?? null,
+        profileId: action.profileId ?? null,
         connected: true,
         alive: true,
         houseCard: null,

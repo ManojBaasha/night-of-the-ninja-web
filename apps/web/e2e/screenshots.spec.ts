@@ -28,6 +28,9 @@ const SCREENS = [
   { id: 'guidebook-cards', url: '/?demo=guidebook-cards', hasTable: true, hasTimer: true, yourTurn: false },
   { id: 'card-explain', url: '/?demo=card-explain', hasTable: true, hasTimer: true, yourTurn: false },
   { id: 'tutorial', url: '/?demo=tutorial', hasTable: true, hasTimer: true, yourTurn: false },
+  { id: 'auth', url: '/?demo=auth', hasTable: false, hasTimer: false, yourTurn: false },
+  { id: 'profile', url: '/?demo=profile', hasTable: false, hasTimer: false, yourTurn: false },
+  { id: 'leaderboard', url: '/?demo=leaderboard', hasTable: false, hasTimer: false, yourTurn: false },
 ] as const;
 
 function rectsOverlap(
@@ -95,6 +98,18 @@ for (const vp of VIEWPORTS) {
           await expect(
             page.getByRole('button', { name: 'Increase House View seconds' }),
           ).toBeVisible();
+        }
+
+        if (screen.id === 'auth') {
+          await expect(page.getByTestId('auth-modal')).toBeVisible();
+        }
+        if (screen.id === 'profile') {
+          await expect(page.getByTestId('profile-modal')).toBeVisible();
+          await expect(page.getByText('House Allegiance')).toBeVisible();
+        }
+        if (screen.id === 'leaderboard') {
+          await expect(page.getByTestId('leaderboard-modal')).toBeVisible();
+          await expect(page.getByText('Win Rate (5+ Games)')).toBeVisible();
         }
 
         if (screen.hasTable) {

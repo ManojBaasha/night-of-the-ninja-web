@@ -3,9 +3,11 @@ import {
   appendLog,
   bumpStepId,
   drawHonorToken,
+  ensurePlayerMatchStats,
   formatHouseCard,
   getLivingPlayers,
   playerHonorTotal,
+  recordCardPlay,
 } from './helpers.js';
 import type { GameState } from './state.js';
 
@@ -74,6 +76,7 @@ export function enterHouseReveal(state: GameState, nowMs: number): void {
           phase: 'HOUSE_REVEAL',
           resolved: true,
         });
+        recordCardPlay(state, survivor.id, mastermindCard.kind);
       }
       mastermindPlayerId = survivor.id;
       const house = survivor.houseCard?.house;
@@ -156,6 +159,26 @@ export function enterHouseReveal(state: GameState, nowMs: number): void {
   const awardedPlayerIds = state.players
     .filter((p) => awardedSet.has(p.id))
     .map((p) => p.id);
+
+  // Record server-only round stats (survival & House rounds/wins)
+  for (const player of state.players) {
+    const stats = ensurePlayerMatchStats(state, player.id);
+    stats.roundsPlayed += 1;
+    if (player.alive) {
+      stats.roundsSurvived += 1;
+    }
+    const house = player.houseCard?.house;
+    if (house === 'LOTUS') {
+      stats.lotusRounds += 1;
+      if (winningHouse === 'LOTUS') stats.lotusWins += 1;
+    } else if (house === 'CRANE') {
+      stats.craneRounds += 1;
+      if (winningHouse === 'CRANE') stats.craneWins += 1;
+    } else if (house === 'RONIN') {
+      stats.roninRounds += 1;
+      if (roninWinnerId === player.id) stats.roninWins += 1;
+    }
+  }
 
   const summary: RoundSummary = {
     roundNumber: round.number,
@@ -258,6 +281,12 @@ export function finishScoring(state: GameState, nowMs: number): 'GAME_OVER' | 'N
 
     // Compute competition standings (1, 1, 3) before scrubbing terminal state
     state.finalStandings = computeFinalStandings(state);
+
+    // Sync non-self kill counts into server-only matchStats before terminal state scrub
+    for (const p of state.players) {
+      const stats = ensurePlayerMatchStats(state, p.id);
+      stats.kills = state.eliminations[p.id] ?? 0;
+    }
 
     const winnerNames = state.winnerIds
       .map((id) => {

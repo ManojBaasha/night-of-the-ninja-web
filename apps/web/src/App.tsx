@@ -1,14 +1,19 @@
 import { useEffect, useState } from 'react';
+import type { AuthUser } from '@notn/shared';
+import { AuthModal } from './components/AuthModal.js';
 import { GameTable } from './components/GameTable.js';
 import { GuidebookModal } from './components/GuidebookModal.js';
 import { HomeScreen } from './components/HomeScreen.js';
+import { LeaderboardModal } from './components/LeaderboardModal.js';
 import { LobbyScreen } from './components/LobbyScreen.js';
+import { ProfileModal } from './components/ProfileModal.js';
 import { SeatMenuModal } from './components/SeatMenuModal.js';
 import {
   hasSeenTutorial,
   TutorialOverlay,
 } from './components/TutorialOverlay.js';
 import { useGameRoom } from './hooks/useGameRoom.js';
+import { fetchCurrentUser } from './lib/api.js';
 import { soundManager } from './lib/audio.js';
 import { getDemoFixture } from './lib/demo-views.js';
 import {
@@ -23,6 +28,9 @@ export function App() {
   const demoScreen = getDemoScreenFromUrl();
   const demoFixture = demoScreen ? getDemoFixture(demoScreen) : null;
 
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(
+    () => demoFixture?.demoUser ?? null,
+  );
   const [playerName, setPlayerName] = useState<string>(() => getSavedPlayerName());
   const [roomCode, setRoomCode] = useState<string | null>(() => {
     const fromUrl = getRoomCodeFromUrl();
@@ -36,12 +44,43 @@ export function App() {
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(
     () => Boolean(demoFixture?.openTutorial),
   );
+  const [authModalOpen, setAuthModalOpen] = useState<boolean>(
+    () => Boolean(demoFixture?.openAuth),
+  );
+  const [profileModalId, setProfileModalId] = useState<string | null>(
+    () => demoFixture?.demoProfile?.id ?? null,
+  );
+  const [leaderboardOpen, setLeaderboardOpen] = useState<boolean>(
+    () => Boolean(demoFixture?.demoLeaderboard),
+  );
   const [seatMenuOpen, setSeatMenuOpen] = useState(false);
   const [muted, setMuted] = useState<boolean>(() => soundManager.isMuted());
 
+  // Load authenticated account session (if HttpOnly cookie is present)
+  useEffect(() => {
+    if (demoFixture) return;
+    let cancelled = false;
+    fetchCurrentUser().then((user) => {
+      if (cancelled || !user) return;
+      setCurrentUser(user);
+      setPlayerName(user.displayName);
+      savePlayerName(user.displayName);
+      // If user opened a room share link while logged in on a new device, enter immediately
+      const fromUrl = getRoomCodeFromUrl();
+      if (fromUrl) {
+        setRoomCode((prev) => prev ?? fromUrl);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [demoFixture]);
+
+  const effectivePlayerName = currentUser ? currentUser.displayName : playerName;
+
   const room = useGameRoom(
     demoFixture ? null : roomCode,
-    playerName,
+    effectivePlayerName,
     initialRejoinCode,
   );
 
@@ -55,6 +94,16 @@ export function App() {
 
   const handleToggleMute = () => {
     setMuted(soundManager.toggleMute());
+  };
+
+  const handleAuthenticated = (user: AuthUser) => {
+    setCurrentUser(user);
+    setPlayerName(user.displayName);
+    savePlayerName(user.displayName);
+  };
+
+  const handleSignedOut = () => {
+    setCurrentUser(null);
   };
 
   const handleEnterRoom = (code: string, name: string, rejoinCode?: string) => {
@@ -80,12 +129,15 @@ export function App() {
           <LobbyScreen
             view={demoFixture.view}
             playerId={demoFixture.playerId}
+            currentUser={currentUser}
             error={null}
             muted={muted}
             onToggleMute={handleToggleMute}
             onAction={() => {}}
             onOpenGuidebook={() => setGuidebookOpen(true)}
             onOpenSeatMenu={() => setSeatMenuOpen(true)}
+            onOpenLeaderboard={() => setLeaderboardOpen(true)}
+            onOpenProfile={(id) => setProfileModalId(id)}
             onLeaveHome={() => {}}
           />
         ) : (
@@ -111,6 +163,34 @@ export function App() {
         <TutorialOverlay
           open={tutorialOpen}
           onClose={() => setTutorialOpen(false)}
+        />
+        <AuthModal
+          open={authModalOpen}
+          onClose={() => setAuthModalOpen(false)}
+          onAuthenticated={handleAuthenticated}
+        />
+        <ProfileModal
+          open={profileModalId !== null}
+          profileId={profileModalId}
+          currentUser={currentUser}
+          demoProfile={demoFixture.demoProfile ?? null}
+          onClose={() => setProfileModalId(null)}
+          onUserUpdated={handleAuthenticated}
+          onSignedOut={handleSignedOut}
+        />
+        <LeaderboardModal
+          open={leaderboardOpen}
+          currentUser={currentUser}
+          demoLeaderboard={demoFixture.demoLeaderboard ?? null}
+          onClose={() => setLeaderboardOpen(false)}
+          onSelectProfile={(id) => {
+            setLeaderboardOpen(false);
+            setProfileModalId(id);
+          }}
+          onRequireSignIn={() => {
+            setLeaderboardOpen(false);
+            setAuthModalOpen(true);
+          }}
         />
         <SeatMenuModal
           open={seatMenuOpen}
@@ -158,11 +238,17 @@ export function App() {
         <HomeScreen
           initialName={playerName}
           initialRoomCode={prefillCode}
+          currentUser={currentUser}
           muted={muted}
           onToggleMute={handleToggleMute}
           onEnterRoom={handleEnterRoom}
           onOpenGuidebook={() => setGuidebookOpen(true)}
           onOpenTutorial={() => setTutorialOpen(true)}
+          onOpenAuth={() => setAuthModalOpen(true)}
+          onOpenProfile={() => {
+            if (currentUser) setProfileModalId(currentUser.id);
+          }}
+          onOpenLeaderboard={() => setLeaderboardOpen(true)}
         />
         <GuidebookModal
           open={guidebookOpen}
@@ -171,6 +257,32 @@ export function App() {
         <TutorialOverlay
           open={tutorialOpen}
           onClose={() => setTutorialOpen(false)}
+        />
+        <AuthModal
+          open={authModalOpen}
+          onClose={() => setAuthModalOpen(false)}
+          onAuthenticated={handleAuthenticated}
+        />
+        <ProfileModal
+          open={profileModalId !== null}
+          profileId={profileModalId}
+          currentUser={currentUser}
+          onClose={() => setProfileModalId(null)}
+          onUserUpdated={handleAuthenticated}
+          onSignedOut={handleSignedOut}
+        />
+        <LeaderboardModal
+          open={leaderboardOpen}
+          currentUser={currentUser}
+          onClose={() => setLeaderboardOpen(false)}
+          onSelectProfile={(id) => {
+            setLeaderboardOpen(false);
+            setProfileModalId(id);
+          }}
+          onRequireSignIn={() => {
+            setLeaderboardOpen(false);
+            setAuthModalOpen(true);
+          }}
         />
       </>
     );
@@ -207,12 +319,15 @@ export function App() {
         <LobbyScreen
           view={room.view}
           playerId={room.playerId}
+          currentUser={currentUser}
           error={room.error}
           muted={muted}
           onToggleMute={handleToggleMute}
           onAction={room.sendAction}
           onOpenGuidebook={() => setGuidebookOpen(true)}
           onOpenSeatMenu={() => setSeatMenuOpen(true)}
+          onOpenLeaderboard={() => setLeaderboardOpen(true)}
+          onOpenProfile={(id) => setProfileModalId(id)}
           onLeaveHome={handleLeaveHome}
         />
       ) : (
@@ -236,6 +351,32 @@ export function App() {
       <TutorialOverlay
         open={tutorialOpen}
         onClose={() => setTutorialOpen(false)}
+      />
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onAuthenticated={handleAuthenticated}
+      />
+      <ProfileModal
+        open={profileModalId !== null}
+        profileId={profileModalId}
+        currentUser={currentUser}
+        onClose={() => setProfileModalId(null)}
+        onUserUpdated={handleAuthenticated}
+        onSignedOut={handleSignedOut}
+      />
+      <LeaderboardModal
+        open={leaderboardOpen}
+        currentUser={currentUser}
+        onClose={() => setLeaderboardOpen(false)}
+        onSelectProfile={(id) => {
+          setLeaderboardOpen(false);
+          setProfileModalId(id);
+        }}
+        onRequireSignIn={() => {
+          setLeaderboardOpen(false);
+          setAuthModalOpen(true);
+        }}
       />
       <SeatMenuModal
         open={seatMenuOpen}

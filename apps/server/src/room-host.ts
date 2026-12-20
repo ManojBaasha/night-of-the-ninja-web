@@ -10,6 +10,7 @@ import {
   type ServerMessage,
   type WaitingGuestInfo,
 } from '@notn/shared';
+import type { MatchPlayerStatCommit } from './accounts-service.js';
 import { generateRejoinCode, normalizeRejoinCode } from './room-code.js';
 
 export interface RoomStorageAdapter {
@@ -23,6 +24,10 @@ export interface ConnectionMeta {
   playerId: string | null;
   sessionToken: string | null;
   guestName?: string | null;
+  /** Verified logged-in account ID (from HttpOnly session cookie; never trusted from client payload) */
+  accountId?: string | null;
+  accountDisplayName?: string | null;
+  accountAvatarStandee?: number | null;
 }
 
 export interface RoomConnection {
@@ -40,11 +45,15 @@ export interface RoomHostOptions {
   now?: () => number;
   seed?: number;
   settings?: Partial<RoomSettings>;
+  /** Called once when the match reaches GAME_OVER to persist logged-in players' stats */
+  onGameOver?: (commits: MatchPlayerStatCommit[]) => Promise<void> | void;
 }
 
 const STORAGE_KEY_STATE = 'gameState';
 const STORAGE_KEY_SESSIONS = 'sessions';
 const STORAGE_KEY_REJOIN_CODES = 'rejoinCodes';
+const STORAGE_KEY_ACCOUNT_SEATS = 'accountSeats';
+const STORAGE_KEY_STATS_RECORDED = 'statsRecorded';
 
 const SERVER_ONLY_ACTION_TYPES = new Set([
   'JOIN_PLAYER',
@@ -80,11 +89,14 @@ export class RoomHost {
   private readonly now: () => number;
   private readonly initialSeed?: number;
   private readonly initialSettings?: Partial<RoomSettings>;
+  private readonly onGameOver?: (commits: MatchPlayerStatCommit[]) => Promise<void> | void;
 
   private loaded = false;
   private state!: GameState;
   private tokenToPlayerId: Record<string, string> = {};
   private rejoinCodeToPlayerId: Record<string, string> = {};
+  private accountIdToPlayerId: Record<string, string> = {};
+  private statsRecorded = false;
 
   constructor(options: RoomHostOptions) {
     this.roomCode = options.roomCode.toUpperCase();
@@ -93,6 +105,7 @@ export class RoomHost {
     this.now = options.now ?? (() => Date.now());
     this.initialSeed = options.seed;
     this.initialSettings = options.settings;
+    this.onGameOver = options.onGameOver;
   }
 
   async ensureLoaded(): Promise<void> {
@@ -102,11 +115,17 @@ export class RoomHost {
     const savedRejoinCodes = await this.storage.get<Record<string, string>>(
       STORAGE_KEY_REJOIN_CODES,
     );
+    const savedAccountSeats = await this.storage.get<Record<string, string>>(
+      STORAGE_KEY_ACCOUNT_SEATS,
+    );
+    const savedStatsRecorded = await this.storage.get<boolean>(STORAGE_KEY_STATS_RECORDED);
 
     if (savedState) {
       this.state = savedState;
       this.tokenToPlayerId = savedSessions ?? {};
       this.rejoinCodeToPlayerId = savedRejoinCodes ?? {};
+      this.accountIdToPlayerId = savedAccountSeats ?? {};
+      this.statsRecorded = Boolean(savedStatsRecorded);
     } else {
       this.state = createInitialGameState({
         roomCode: this.roomCode,
@@ -115,6 +134,8 @@ export class RoomHost {
       });
       this.tokenToPlayerId = {};
       this.rejoinCodeToPlayerId = {};
+      this.accountIdToPlayerId = {};
+      this.statsRecorded = false;
       await this.persist();
     }
     this.loaded = true;
@@ -134,6 +155,58 @@ export class RoomHost {
     await this.storage.put(STORAGE_KEY_STATE, this.state);
     await this.storage.put(STORAGE_KEY_SESSIONS, this.tokenToPlayerId);
     await this.storage.put(STORAGE_KEY_REJOIN_CODES, this.rejoinCodeToPlayerId);
+    await this.storage.put(STORAGE_KEY_ACCOUNT_SEATS, this.accountIdToPlayerId);
+    await this.storage.put(STORAGE_KEY_STATS_RECORDED, this.statsRecorded);
+  }
+
+  private revokeAccountsForPlayer(playerId: string): void {
+    for (const [accId, pid] of Object.entries(this.accountIdToPlayerId)) {
+      if (pid === playerId) {
+        delete this.accountIdToPlayerId[accId];
+      }
+    }
+  }
+
+  private async maybeRecordMatchStats(): Promise<void> {
+    if (this.state.phase !== 'GAME_OVER' || this.statsRecorded || !this.onGameOver) {
+      return;
+    }
+
+    const playerIdToAccountId = new Map<string, string>();
+    for (const [accountId, playerId] of Object.entries(this.accountIdToPlayerId)) {
+      playerIdToAccountId.set(playerId, accountId);
+    }
+
+    const commits: MatchPlayerStatCommit[] = [];
+    for (const player of this.state.players) {
+      const accountId = playerIdToAccountId.get(player.id);
+      if (!accountId) continue; // Guests are not recorded
+      const stats = this.state.matchStats[player.id] ?? {
+        roundsPlayed: 0,
+        roundsSurvived: 0,
+        kills: this.state.eliminations[player.id] ?? 0,
+        lotusRounds: 0,
+        lotusWins: 0,
+        craneRounds: 0,
+        craneWins: 0,
+        roninRounds: 0,
+        roninWins: 0,
+        cardsPlayed: {},
+      };
+      commits.push({
+        accountId,
+        won: this.state.winnerIds.includes(player.id),
+        stats,
+      });
+    }
+
+    try {
+      await this.onGameOver(commits);
+      this.statsRecorded = true;
+      await this.storage.put(STORAGE_KEY_STATS_RECORDED, true);
+    } catch {
+      // Do not break room broadcast if stats persistence fails transiently
+    }
   }
 
   private revokeTokensForPlayer(playerId: string): void {
@@ -210,7 +283,8 @@ export class RoomHost {
   private broadcastViews(): void {
     for (const conn of this.getConnections()) {
       // Only push views to sockets that have completed HELLO
-      if (conn.getMeta() !== null) {
+      const meta = conn.getMeta();
+      if (meta !== null && meta.sessionToken !== null) {
         this.sendViewTo(conn);
       }
     }
@@ -294,6 +368,13 @@ export class RoomHost {
     rejoinCode: string | undefined,
     nowMs: number,
   ): Promise<void> {
+    const existingMeta = conn.getMeta();
+    const authFields = {
+      accountId: existingMeta?.accountId ?? null,
+      accountDisplayName: existingMeta?.accountDisplayName ?? null,
+      accountAvatarStandee: existingMeta?.accountAvatarStandee ?? null,
+    };
+
     // 1. Rejoin via private rejoin code from another device (takes over seat & drops old connection)
     if (rejoinCode) {
       const normalized = normalizeRejoinCode(rejoinCode);
@@ -320,7 +401,7 @@ export class RoomHost {
       this.tokenToPlayerId[sessionToken] = targetSeat.id;
       const freshRejoinCode = this.mintRejoinCodeForPlayer(targetSeat.id);
 
-      conn.setMeta({ playerId: targetSeat.id, sessionToken, guestName: null });
+      conn.setMeta({ ...authFields, playerId: targetSeat.id, sessionToken, guestName: null });
       const res = applyAction(
         this.state,
         { type: 'SET_CONNECTION', playerId: targetSeat.id, connected: true },
@@ -342,7 +423,47 @@ export class RoomHost {
       return;
     }
 
-    // 2. Reconnect via existing sessionToken (same browser/device refresh or phone unlock)
+    // 2. Reconnect via verified logged-in account (even from a brand new device mid-game)
+    if (authFields.accountId) {
+      const accountSeatId = this.accountIdToPlayerId[authFields.accountId];
+      const accountSeat = accountSeatId
+        ? this.state.players.find((p) => p.id === accountSeatId)
+        : undefined;
+
+      if (accountSeat) {
+        this.dropExistingConnectionsForSeat(
+          accountSeat.id,
+          conn.id,
+          'Signed in to your seat from another device.',
+        );
+        this.revokeTokensForPlayer(accountSeat.id);
+        this.tokenToPlayerId[sessionToken] = accountSeat.id;
+        const freshRejoinCode = this.mintRejoinCodeForPlayer(accountSeat.id);
+
+        conn.setMeta({ ...authFields, playerId: accountSeat.id, sessionToken, guestName: null });
+        const res = applyAction(
+          this.state,
+          { type: 'SET_CONNECTION', playerId: accountSeat.id, connected: true },
+          nowMs,
+        );
+        if (res.ok) {
+          this.state = res.state;
+        }
+        await this.persist();
+        sendMsg(conn, {
+          type: 'WELCOME',
+          playerId: accountSeat.id,
+          sessionToken,
+          roomCode: this.roomCode,
+          rejoinCode: freshRejoinCode,
+        });
+        this.broadcastViews();
+        this.sendHostRoster();
+        return;
+      }
+    }
+
+    // 3. Reconnect via existing sessionToken (same browser/device refresh or phone unlock)
     const existingPlayerId = this.tokenToPlayerId[sessionToken];
     const existingSeat = existingPlayerId
       ? this.state.players.find((p) => p.id === existingPlayerId)
@@ -355,7 +476,7 @@ export class RoomHost {
         'Reconnected from another tab/device.',
       );
 
-      conn.setMeta({ playerId: existingSeat.id, sessionToken, guestName: null });
+      conn.setMeta({ ...authFields, playerId: existingSeat.id, sessionToken, guestName: null });
       const res = applyAction(
         this.state,
         { type: 'SET_CONNECTION', playerId: existingSeat.id, connected: true },
@@ -378,12 +499,21 @@ export class RoomHost {
       return;
     }
 
-    // 3. New player joining lobby
-    if (name && this.state.phase === 'LOBBY') {
+    // 4. New player joining lobby (logged-in account uses account displayName + avatarStandee)
+    const joinName = authFields.accountId
+      ? (authFields.accountDisplayName || name)
+      : name;
+    if (joinName && this.state.phase === 'LOBBY') {
       const playerId = `p-${this.state.nextSeq}`;
       const res = applyAction(
         this.state,
-        { type: 'JOIN_PLAYER', playerId, name },
+        {
+          type: 'JOIN_PLAYER',
+          playerId,
+          name: joinName,
+          avatarStandee: authFields.accountId ? authFields.accountAvatarStandee : null,
+          profileId: authFields.accountId ?? null,
+        },
         nowMs,
       );
       if (!res.ok) {
@@ -392,8 +522,11 @@ export class RoomHost {
       }
       this.state = res.state;
       this.tokenToPlayerId[sessionToken] = playerId;
+      if (authFields.accountId) {
+        this.accountIdToPlayerId[authFields.accountId] = playerId;
+      }
       const seatRejoinCode = this.mintRejoinCodeForPlayer(playerId);
-      conn.setMeta({ playerId, sessionToken, guestName: null });
+      conn.setMeta({ ...authFields, playerId, sessionToken, guestName: null });
       await this.persist();
       sendMsg(conn, {
         type: 'WELCOME',
@@ -407,8 +540,13 @@ export class RoomHost {
       return;
     }
 
-    // 4. Read-only spectator / waiting guest (host can reassign a disconnected seat to them)
-    conn.setMeta({ playerId: null, sessionToken, guestName: name ?? null });
+    // 5. Read-only spectator / waiting guest (host can reassign a disconnected seat to them)
+    conn.setMeta({
+      ...authFields,
+      playerId: null,
+      sessionToken,
+      guestName: authFields.accountDisplayName ?? name ?? null,
+    });
     sendMsg(conn, {
       type: 'WELCOME',
       playerId: null,
@@ -549,11 +687,12 @@ export class RoomHost {
 
     this.state = res.state;
 
-    // If host kicked someone in lobby, revoke their session token + rejoin code and close their socket
+    // If host kicked someone in lobby, revoke their session token + rejoin code + account binding and close their socket
     if (action.type === 'KICK_PLAYER') {
       const kickedId = action.targetPlayerId;
       this.revokeTokensForPlayer(kickedId);
       this.revokeRejoinCodesForPlayer(kickedId);
+      this.revokeAccountsForPlayer(kickedId);
       for (const other of this.getConnections()) {
         if (other.getMeta()?.playerId === kickedId) {
           sendMsg(other, {
@@ -566,18 +705,27 @@ export class RoomHost {
       }
     }
 
-    // If player voluntarily left lobby, revoke their session token + rejoin code
+    // If player voluntarily left lobby, revoke their session token + rejoin code + account binding
     if (action.type === 'LEAVE_PLAYER') {
       const leftId = action.playerId;
       this.revokeTokensForPlayer(leftId);
       this.revokeRejoinCodesForPlayer(leftId);
-      conn.setMeta({ playerId: null, sessionToken: null, guestName: null });
+      this.revokeAccountsForPlayer(leftId);
+      conn.setMeta({
+        playerId: null,
+        sessionToken: null,
+        guestName: null,
+        accountId: meta.accountId ?? null,
+        accountDisplayName: meta.accountDisplayName ?? null,
+        accountAvatarStandee: meta.accountAvatarStandee ?? null,
+      });
     }
 
     await this.persist();
     await this.syncAlarm();
     this.broadcastViews();
     this.sendHostRoster();
+    await this.maybeRecordMatchStats();
   }
 
   async onClose(conn: RoomConnection): Promise<void> {
@@ -629,6 +777,7 @@ export class RoomHost {
       await this.persist();
       await this.syncAlarm();
       this.broadcastViews();
+      await this.maybeRecordMatchStats();
     }
   }
 }

@@ -8,6 +8,7 @@ import {
   type HouseCard,
   type NightStep,
   type NinjaCard,
+  type NinjaCardKind,
   type PlayedCardRecord,
   type PlayerKnowledgeEntry,
   type RoomSettings,
@@ -26,10 +27,27 @@ import {
   type HonorTokenDistribution,
 } from './data/tokens.js';
 
+export interface PlayerMatchStats {
+  roundsPlayed: number;
+  roundsSurvived: number;
+  kills: number;
+  lotusRounds: number;
+  lotusWins: number;
+  craneRounds: number;
+  craneWins: number;
+  roninRounds: number;
+  roninWins: number;
+  cardsPlayed: Partial<Record<NinjaCardKind, number>>;
+}
+
 export interface PlayerState {
   id: string;
   name: string;
   seat: number;
+  /** Optional chosen standee avatar (1..11) for logged-in accounts */
+  avatarStandee?: number | null;
+  /** Opaque public profile ID for logged-in accounts (never login username) */
+  profileId?: string | null;
   connected: boolean;
   alive: boolean;
   /** True current House card (may change silently if Shapeshifter swaps it) */
@@ -177,6 +195,8 @@ export interface GameState {
   finalStandings: FinalStanding[] | null;
   /** Non-self eliminations attributed to the final killer (reflector for Mirror Monk; self-kills excluded) */
   eliminations: Record<string, number>;
+  /** Server-only per-player match statistics accumulated across rounds for D1 persistence at GAME_OVER; NEVER projected to clients */
+  matchStats: Record<string, PlayerMatchStats>;
   log: GameLogEntry[];
   nextSeq: number;
 }
@@ -219,6 +239,7 @@ export function createInitialGameState(options: CreateGameOptions): GameState {
     winnerIds: [],
     finalStandings: null,
     eliminations: {},
+    matchStats: {},
     log: [],
     nextSeq: 2,
   };

@@ -1,4 +1,12 @@
-import { Server, type Connection, type WSMessage } from 'partyserver';
+import {
+  Server,
+  type Connection,
+  type ConnectionContext,
+  type WSMessage,
+} from 'partyserver';
+import { AccountsService, type MatchPlayerStatCommit } from './accounts-service.js';
+import { getSessionTokenFromRequest } from './cookies.js';
+import type { Env } from './index.js';
 import {
   RoomHost,
   type ConnectionMeta,
@@ -18,7 +26,7 @@ function wrapConnection(conn: Connection<ConnectionMeta | null>): RoomConnection
   };
 }
 
-export class GameRoom extends Server {
+export class GameRoom extends Server<Env> {
   static options = {
     hibernate: true,
   };
@@ -38,6 +46,14 @@ export class GameRoom extends Server {
         storage,
         getConnections: () =>
           Array.from(this.getConnections<ConnectionMeta | null>()).map(wrapConnection),
+        onGameOver: async (commits: MatchPlayerStatCommit[]) => {
+          if (!this.env.DB || commits.length === 0) return;
+          const accounts = new AccountsService({
+            db: this.env.DB,
+            adminUsername: this.env.ADMIN_USERNAME,
+          });
+          await accounts.recordMatchStats(commits);
+        },
       });
     }
     return this.host;
@@ -47,7 +63,35 @@ export class GameRoom extends Server {
     await this.getHost().ensureLoaded();
   }
 
-  async onConnect(connection: Connection<ConnectionMeta | null>): Promise<void> {
+  async onConnect(
+    connection: Connection<ConnectionMeta | null>,
+    ctx: ConnectionContext,
+  ): Promise<void> {
+    // Authenticate HttpOnly session cookie (if any) directly from the WebSocket upgrade request
+    if (this.env.DB) {
+      const token = getSessionTokenFromRequest(ctx.request);
+      if (token) {
+        try {
+          const accounts = new AccountsService({
+            db: this.env.DB,
+            adminUsername: this.env.ADMIN_USERNAME,
+          });
+          const user = await accounts.getSessionUser(token);
+          if (user) {
+            connection.setState({
+              playerId: null,
+              sessionToken: null,
+              guestName: null,
+              accountId: user.id,
+              accountDisplayName: user.displayName,
+              accountAvatarStandee: user.avatarStandee,
+            });
+          }
+        } catch {
+          // Proceed as guest if session lookup fails transiently
+        }
+      }
+    }
     await this.getHost().onConnect(wrapConnection(connection));
   }
 

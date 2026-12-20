@@ -7,10 +7,11 @@ import type {
   NightPhase,
   NinjaCard,
   NinjaCardCategory,
+  NinjaCardKind,
   PlayerKnowledgeEntry,
 } from '@notn/shared';
 import { shuffle } from './rng.js';
-import type { GameState, PlayerState } from './state.js';
+import type { GameState, PlayerMatchStats, PlayerState } from './state.js';
 
 export const NIGHT_PHASE_ORDER: readonly NightPhase[] = [
   'NIGHT_SPY',
@@ -211,6 +212,38 @@ export function getValidTargetIds(
         .filter((p) => p.alive)
         .map((p) => p.id);
   }
+}
+
+export function ensurePlayerMatchStats(
+  state: GameState,
+  playerId: string,
+): PlayerMatchStats {
+  let stats = state.matchStats[playerId];
+  if (!stats) {
+    stats = {
+      roundsPlayed: 0,
+      roundsSurvived: 0,
+      kills: 0,
+      lotusRounds: 0,
+      lotusWins: 0,
+      craneRounds: 0,
+      craneWins: 0,
+      roninRounds: 0,
+      roninWins: 0,
+      cardsPlayed: {},
+    };
+    state.matchStats[playerId] = stats;
+  }
+  return stats;
+}
+
+export function recordCardPlay(
+  state: GameState,
+  playerId: string,
+  kind: NinjaCardKind,
+): void {
+  const stats = ensurePlayerMatchStats(state, playerId);
+  stats.cardsPlayed[kind] = (stats.cardsPlayed[kind] ?? 0) + 1;
 }
 
 export function getPhaseLabel(phase: NightPhase): string {

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   ROOM_SETTINGS_PRESETS,
+  type AuthUser,
   type GameAction,
   type PlayerGameView,
   type RoomSettings,
@@ -14,12 +15,15 @@ import { TableBackground } from './TableBackground.js';
 interface LobbyScreenProps {
   view: PlayerGameView;
   playerId: string | null;
+  currentUser: AuthUser | null;
   error: string | null;
   muted: boolean;
   onToggleMute: () => void;
   onAction: (action: GameAction) => void;
   onOpenGuidebook: () => void;
   onOpenSeatMenu: () => void;
+  onOpenLeaderboard: () => void;
+  onOpenProfile: (profileId: string) => void;
   onLeaveHome: () => void;
 }
 
@@ -73,12 +77,15 @@ function detectActivePreset(settings: RoomSettings): RoomSettingsPresetKey | 'CU
 export function LobbyScreen({
   view,
   playerId,
+  currentUser,
   error,
   muted,
   onToggleMute,
   onAction,
   onOpenGuidebook,
   onOpenSeatMenu,
+  onOpenLeaderboard,
+  onOpenProfile,
   onLeaveHome,
 }: LobbyScreenProps) {
   const [copied, setCopied] = useState(false);
@@ -162,6 +169,13 @@ export function LobbyScreen({
             </button>
             <button
               type="button"
+              onClick={onOpenLeaderboard}
+              className="btn-tab px-2.5 py-2 text-xs"
+            >
+              Leaderboard
+            </button>
+            <button
+              type="button"
               onClick={onOpenGuidebook}
               className="btn-tab px-2.5 py-2 text-xs"
             >
@@ -205,7 +219,10 @@ export function LobbyScreen({
 
           <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {view.players.map((p) => {
-              const standeeBase = getStandeeArtBase(p.seat);
+              const standeeBase = getStandeeArtBase(
+                p.avatarStandee ? p.avatarStandee - 1 : p.seat,
+              );
+              const canViewProfile = Boolean(currentUser && p.profileId);
               return (
                 <li
                   key={p.id}
@@ -226,9 +243,19 @@ export function LobbyScreen({
                         p.connected ? 'bg-emerald-400' : 'bg-moon-dim/60'
                       }`}
                     />
-                    <span className="truncate text-sm font-semibold text-moon-cream">
-                      {p.name}
-                    </span>
+                    {canViewProfile ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenProfile(p.profileId!)}
+                        className="truncate text-sm font-semibold text-moon-cream underline decoration-gold-seal/60 underline-offset-4 transition hover:text-gold-bright"
+                      >
+                        {p.name}
+                      </button>
+                    ) : (
+                      <span className="truncate text-sm font-semibold text-moon-cream">
+                        {p.name}
+                      </span>
+                    )}
                     {p.id === view.hostId && (
                       <span className="rounded border border-gold-seal/50 bg-gold-seal/20 px-1.5 py-0.5 text-[0.62rem] font-bold text-gold-bright">
                         Host

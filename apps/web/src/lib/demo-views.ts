@@ -1,4 +1,11 @@
-import type { NinjaCard, PlayerGameView, PublicPlayerView } from '@notn/shared';
+import type {
+  AuthUser,
+  LeaderboardResponse,
+  NinjaCard,
+  PlayerGameView,
+  PublicPlayerView,
+  PublicProfile,
+} from '@notn/shared';
 import { DEFAULT_ROOM_SETTINGS } from '@notn/shared';
 
 const DEMO_CARDS: Record<string, NinjaCard> = {
@@ -101,6 +108,10 @@ export interface DemoFixture {
   guidebookTab?: 'cards' | 'rules';
   openTutorial?: boolean;
   explainCard?: NinjaCard;
+  openAuth?: boolean;
+  demoUser?: AuthUser | null;
+  demoProfile?: PublicProfile | null;
+  demoLeaderboard?: LeaderboardResponse | null;
 }
 
 export function getDemoFixture(screen: string): DemoFixture | null {
@@ -492,6 +503,128 @@ export function getDemoFixture(screen: string): DemoFixture | null {
             alreadyDeclared: false,
             matchingCardIds: ['shinobi-3'],
           },
+        },
+      };
+
+    case 'auth':
+      return {
+        playerId: 'p-1',
+        openAuth: true,
+        view: {
+          ...base,
+          phase: 'LOBBY',
+          roundNumber: 0,
+          deadline: null,
+          players: players.slice(0, 5),
+        },
+      };
+
+    case 'profile':
+      return {
+        playerId: 'p-1',
+        demoUser: {
+          id: 'usr_demo_kenji',
+          displayName: 'Kenji',
+          avatarStandee: 1,
+          isAdmin: false,
+        },
+        demoProfile: {
+          id: 'usr_demo_kenji',
+          displayName: 'Kenji',
+          avatarStandee: 1,
+          createdAt: Date.now() - 86_400_000 * 14,
+          stats: {
+            gamesPlayed: 18,
+            wins: 11,
+            winRate: 61.1,
+            roundsPlayed: 64,
+            roundsSurvived: 45,
+            kills: 19,
+            lotusRounds: 28,
+            lotusWins: 17,
+            craneRounds: 27,
+            craneWins: 14,
+            roninRounds: 9,
+            roninWins: 6,
+            mostPlayedCards: [
+              { kind: 'SHINOBI', count: 16 },
+              { kind: 'SPY', count: 14 },
+              { kind: 'MYSTIC', count: 11 },
+              { kind: 'SHAPESHIFTER', count: 8 },
+              { kind: 'MIRROR_MONK', count: 6 },
+            ],
+          },
+        },
+        view: {
+          ...base,
+          phase: 'LOBBY',
+          roundNumber: 0,
+          deadline: null,
+          players: players.slice(0, 5),
+        },
+      };
+
+    case 'leaderboard':
+      return {
+        playerId: 'p-1',
+        demoUser: {
+          id: 'usr_demo_kenji',
+          displayName: 'Kenji',
+          avatarStandee: 1,
+          isAdmin: false,
+        },
+        demoLeaderboard: {
+          sort: 'wins',
+          minGamesForWinRate: 5,
+          entries: [
+            {
+              profileId: 'usr_demo_aiko',
+              displayName: 'Aiko',
+              avatarStandee: 2,
+              gamesPlayed: 20,
+              wins: 14,
+              winRate: 70,
+            },
+            {
+              profileId: 'usr_demo_kenji',
+              displayName: 'Kenji',
+              avatarStandee: 1,
+              gamesPlayed: 18,
+              wins: 11,
+              winRate: 61.1,
+            },
+            {
+              profileId: 'usr_demo_ren',
+              displayName: 'Ren',
+              avatarStandee: 3,
+              gamesPlayed: 15,
+              wins: 9,
+              winRate: 60,
+            },
+            {
+              profileId: 'usr_demo_sora',
+              displayName: 'Sora',
+              avatarStandee: 4,
+              gamesPlayed: 12,
+              wins: 6,
+              winRate: 50,
+            },
+            {
+              profileId: 'usr_demo_yuki',
+              displayName: 'Yuki',
+              avatarStandee: 5,
+              gamesPlayed: 8,
+              wins: 4,
+              winRate: 50,
+            },
+          ],
+        },
+        view: {
+          ...base,
+          phase: 'LOBBY',
+          roundNumber: 0,
+          deadline: null,
+          players: players.slice(0, 5),
         },
       };
 

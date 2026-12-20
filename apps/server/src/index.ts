@@ -1,44 +1,23 @@
 import { routePartykitRequest } from 'partyserver';
+import { handleApiRequest } from './api.js';
 import { GameRoom } from './game-room.js';
-import { generateRoomCode } from './room-code.js';
 
 export { GameRoom };
 
 export interface Env {
   GAME_ROOM: DurableObjectNamespace<GameRoom>;
-}
-
-const CORS_HEADERS: Record<string, string> = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
-};
-
-function jsonResponse(data: unknown, status = 200): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      'Content-Type': 'application/json',
-      ...CORS_HEADERS,
-    },
-  });
+  DB?: D1Database;
+  /** Configured via Cloudflare secret (`wrangler secret put ADMIN_USERNAME`); never hardcoded */
+  ADMIN_USERNAME?: string;
+  /** Static SPA bundle served from apps/web/dist in production */
+  ASSETS?: Fetcher;
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url);
-
-    if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: CORS_HEADERS });
-    }
-
-    if (url.pathname === '/api/health') {
-      return jsonResponse({ ok: true });
-    }
-
-    if (url.pathname === '/api/rooms' && request.method === 'POST') {
-      const roomCode = generateRoomCode();
-      return jsonResponse({ roomCode }, 201);
+    const apiResponse = await handleApiRequest(request, env);
+    if (apiResponse) {
+      return apiResponse;
     }
 
     const partyResponse = await routePartykitRequest(request, env);
@@ -46,6 +25,13 @@ export default {
       return partyResponse;
     }
 
-    return jsonResponse({ error: 'Not found' }, 404);
+    if (env.ASSETS) {
+      return env.ASSETS.fetch(request);
+    }
+
+    return new Response(JSON.stringify({ error: 'Not found' }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' },
+    });
   },
 } satisfies ExportedHandler<Env>;

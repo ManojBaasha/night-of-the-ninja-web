@@ -86,15 +86,15 @@ function NotesTagIcon({ className = 'h-3 w-3' }: { className?: string }) {
 }
 
 function StandeeFigure({
-  seat,
+  standeeIndex,
   alive,
   sizeClass,
 }: {
-  seat: number;
+  standeeIndex: number;
   alive: boolean;
   sizeClass: string;
 }) {
-  const artBase = getStandeeArtBase(seat);
+  const artBase = getStandeeArtBase(standeeIndex);
 
   return (
     <div
@@ -194,7 +194,9 @@ function SeatBadge({
       } ${borderClass}`}
     >
       <StandeeFigure
-        seat={player.seat}
+        standeeIndex={
+          player.avatarStandee ? player.avatarStandee - 1 : player.seat
+        }
         alive={player.alive}
         sizeClass={tierStyles ? tierStyles.standee : 'h-11 w-11'}
       />

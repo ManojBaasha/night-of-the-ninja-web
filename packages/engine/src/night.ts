@@ -16,6 +16,7 @@ import {
   nextNightPhase,
   playerHonorTotal,
   playerStepDeadline,
+  recordCardPlay,
 } from './helpers.js';
 import { nextInt, shuffle } from './rng.js';
 import { enterHouseReveal } from './scoring.js';
@@ -139,6 +140,7 @@ export function finalizeDeclarations(state: GameState, nowMs: number): void {
         phase,
         resolved: false,
       });
+      recordCardPlay(state, player.id, card.kind);
       queueItems.push({ playerId: player.id, seat: player.seat, card });
     }
   }
@@ -782,6 +784,7 @@ export function handleGraveDiggerPick(
       phase: state.phase,
       resolved: false,
     });
+    recordCardPlay(state, actor.id, pickedCard.kind);
     // Push to front of resolution queue to resolve right now
     round.resolutionQueue.unshift({
       playerId: actor.id,
@@ -1197,6 +1200,7 @@ export function handleReactToKill(
       phase: state.phase,
       resolved: true,
     });
+    recordCardPlay(state, target.id, chosen.kind);
 
     if (chosen.kind === 'MIRROR_MONK') {
       attacker.alive = false;

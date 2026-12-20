@@ -24,6 +24,8 @@ export const GameActionSchema = z.discriminatedUnion('type', [
     type: z.literal('JOIN_PLAYER'),
     playerId: z.string().min(1),
     name: z.string().trim().min(1).max(32),
+    avatarStandee: z.number().int().min(1).max(11).nullable().optional(),
+    profileId: z.string().min(1).max(64).nullable().optional(),
   }),
   z.object({
     type: z.literal('LEAVE_PLAYER'),

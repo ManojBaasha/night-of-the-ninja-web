@@ -24,6 +24,10 @@ export interface PublicPlayerView {
   id: string;
   name: string;
   seat: number;
+  /** Optional chosen standee avatar (1..11) for logged-in accounts; null for default seat standee */
+  avatarStandee?: number | null;
+  /** Opaque public profile ID for logged-in accounts (never login username); null for guests */
+  profileId?: string | null;
   connected: boolean;
   alive: boolean;
   tokenCount: number;

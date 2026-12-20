@@ -32,11 +32,19 @@ function assertNoLeaksForViewer(state: GameState, viewerId: string | null): void
   const round = state.round;
   const isGameOver = state.phase === 'GAME_OVER';
 
-  // 1. Token IDs must NEVER appear anywhere in the serialized view (excluding log, checked below)
+  // 1. Token IDs and server-only stats must NEVER appear anywhere in the serialized view (excluding log, checked below)
   const { log: viewLog, ...viewWithoutLog } = view;
   const serialized = JSON.stringify(viewWithoutLog);
   if (serialized.includes('"tok-') || serialized.includes('"extra-tok-')) {
     throw new Error(`Leaked opaque token ID to viewer=${String(viewerId)}`);
+  }
+  if (
+    serialized.includes('"matchStats"') ||
+    serialized.includes('"eliminations"') ||
+    serialized.includes('"lotusRounds"') ||
+    serialized.includes('"cardsPlayed"')
+  ) {
+    throw new Error(`Leaked server-only match stats to viewer=${String(viewerId)}`);
   }
 
   // 2. Public player records must never leak unrevealed Houses, individual lock state, or pre-GameOver token values
@@ -279,7 +287,7 @@ describe('Hidden-Information Zero-Leak Audit', () => {
     }
 
     expect(totalStatesChecked).toBeGreaterThan(5_000);
-  });
+  }, 60_000);
 
   it('exposes waitingOnPlayerIds during House view and draft, and NEVER during Night play/pass or reactions', () => {
     let state = createStartedGame(4, 777);

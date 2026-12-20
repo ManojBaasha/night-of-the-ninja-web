@@ -275,6 +275,8 @@ export function projectStateForPlayer(
       id: p.id,
       name: p.name,
       seat: p.seat,
+      avatarStandee: p.avatarStandee ?? null,
+      profileId: p.profileId ?? null,
       connected: p.connected,
       alive: p.alive,
       tokenCount: p.tokens.length,
