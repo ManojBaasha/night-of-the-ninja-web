@@ -1216,7 +1216,9 @@ export function handleNightTimeout(state: GameState, nowMs: number): EngineResul
             advanceResolutionQueue(state, nowMs);
             return { ok: true, state };
           }
-          return handleSelectTarget(state, pending.actorId, valid[0]!, nowMs);
+          const roll = nextInt(state.rngSeed, valid.length);
+          state.rngSeed = roll.nextSeed;
+          return handleSelectTarget(state, pending.actorId, valid[roll.value]!, nowMs);
         }
         case 'PICK_TWO_TARGETS': {
           const valid = getValidTargetIds(state, pending.actorId, 'SHAPESHIFTER');
@@ -1225,18 +1227,29 @@ export function handleNightTimeout(state: GameState, nowMs: number): EngineResul
             advanceResolutionQueue(state, nowMs);
             return { ok: true, state };
           }
-          return handleSelectTwoTargets(state, pending.actorId, valid[0]!, valid[1]!, nowMs);
+          const shuffled = shuffle(valid, state.rngSeed);
+          state.rngSeed = shuffled.nextSeed;
+          return handleSelectTwoTargets(
+            state,
+            pending.actorId,
+            shuffled.items[0]!,
+            shuffled.items[1]!,
+            nowMs,
+          );
         }
         case 'DECIDE_SWAP':
           return handleShapeshifterDecide(state, pending.actorId, false, nowMs);
-        case 'GRAVE_DIGGER_PICK':
+        case 'GRAVE_DIGGER_PICK': {
+          const roll = nextInt(state.rngSeed, pending.offeredCards.length);
+          state.rngSeed = roll.nextSeed;
           return handleGraveDiggerPick(
             state,
             pending.actorId,
-            pending.offeredCards[0]!.id,
+            pending.offeredCards[roll.value]!.id,
             false,
             nowMs,
           );
+        }
         case 'DECIDE_REVEAL':
           return handleTroublemakerDecide(state, pending.actorId, false, nowMs);
         case 'SPIRIT_MERCHANT_PEEK': {
@@ -1246,10 +1259,12 @@ export function handleNightTimeout(state: GameState, nowMs: number): EngineResul
             advanceResolutionQueue(state, nowMs);
             return { ok: true, state };
           }
+          const roll = nextInt(state.rngSeed, valid.length);
+          state.rngSeed = roll.nextSeed;
           return handleSpiritMerchantPeek(
             state,
             pending.actorId,
-            valid[0]!,
+            valid[roll.value]!,
             'HOUSE',
             undefined,
             nowMs,

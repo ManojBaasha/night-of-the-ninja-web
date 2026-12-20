@@ -838,4 +838,119 @@ describe('All 13 Ninja Cards and Special Interactions', () => {
     expect(state.eliminations['p3']).toBe(1);
     expect(state.eliminations['p2']).toBeUndefined();
   });
+
+  it('allows Thief (and info/exchange cards) to target dead players while kills require living targets', () => {
+    let state = createScriptedNightState({
+      phase: 'NIGHT_TRICKSTER',
+      players: [
+        { id: 'p1', house: L1, hand: ['thief-5'], tokenValues: [2] },
+        { id: 'p2', house: C1, hand: [], alive: false, tokenValues: [4, 3] }, // dead with more tokens!
+        { id: 'p3', house: L2, hand: [], alive: true, tokenValues: [2] },
+        { id: 'p4', house: C2, hand: [], alive: true, tokenValues: [] },
+      ],
+    });
+
+    // Info & exchange cards all include dead p2; kill cards all exclude dead p2
+    for (const kind of ['SPY', 'MYSTIC', 'SHAPESHIFTER', 'TROUBLEMAKER', 'SPIRIT_MERCHANT', 'THIEF'] as const) {
+      expect(getValidTargetIds(state, 'p1', kind)).toContain('p2');
+    }
+    for (const kind of ['JUDGE', 'BLIND_ASSASSIN', 'SHINOBI'] as const) {
+      expect(getValidTargetIds(state, 'p1', kind)).not.toContain('p2');
+    }
+
+    // Thief actually steals a token from dead p2
+    state = applyActionOrThrow(state, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['thief-5'],
+    });
+    for (const pid of ['p3', 'p4']) {
+      state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+    state = applyActionOrThrow(state, {
+      type: 'THIEF_STEAL',
+      playerId: 'p1',
+      targetId: 'p2',
+      theirTokenIndex: 0,
+    });
+    expect(state.players.find((p) => p.id === 'p1')!.tokens.map((t) => t.value)).toEqual([2, 4]);
+    expect(state.players.find((p) => p.id === 'p2')!.tokens.map((t) => t.value)).toEqual([3]);
+  });
+
+  it('allows only ONE reaction per attack (Mirror Monk OR Martyr, never both) and forbids reacting to a Mirror Monk reflection', () => {
+    // Case A: Target holds BOTH Mirror Monk and Martyr; playing Martyr closes the window so Mirror Monk cannot also be played
+    let stateA = createScriptedNightState({
+      phase: 'NIGHT_BLIND_ASSASSIN',
+      players: [
+        { id: 'p1', house: L1, hand: ['blind_assassin-1'] },
+        { id: 'p2', house: C1, hand: ['mirror_monk-c1', 'martyr-c1'] },
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+    });
+    stateA = applyActionOrThrow(stateA, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['blind_assassin-1'],
+    });
+    for (const pid of ['p2', 'p3', 'p4']) {
+      stateA = applyActionOrThrow(stateA, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+    stateA = applyActionOrThrow(stateA, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p2' });
+    expect(projectStateForPlayer(stateA, 'p2').prompt).toEqual({
+      kind: 'REACT_TO_KILL',
+      attackerId: 'p1',
+      sourceCardKind: 'BLIND_ASSASSIN',
+      playableReactionCardIds: ['mirror_monk-c1', 'martyr-c1'],
+    });
+
+    // Play Martyr -> window closes immediately; trying to also play Mirror Monk fails
+    stateA = applyActionOrThrow(stateA, {
+      type: 'REACT_TO_KILL',
+      playerId: 'p2',
+      cardId: 'martyr-c1',
+    });
+    expect(stateA.players.find((p) => p.id === 'p2')!.alive).toBe(false);
+    expect(stateA.players.find((p) => p.id === 'p2')!.tokens).toHaveLength(1);
+    expect(stateA.players.find((p) => p.id === 'p2')!.hand.map((c) => c.id)).toEqual(['mirror_monk-c1']);
+    expect(stateA.round!.nightStep).toBe('PHASE_END');
+    expect(
+      applyAction(stateA, { type: 'REACT_TO_KILL', playerId: 'p2', cardId: 'mirror_monk-c1' }).ok,
+    ).toBe(false);
+
+    // Case B: Attacker holds Martyr (and in Case C another Mirror Monk) -> target's Mirror Monk reflection kills attacker directly with NO second reaction window!
+    let stateB = createScriptedNightState({
+      phase: 'NIGHT_BLIND_ASSASSIN',
+      players: [
+        { id: 'p1', house: L1, hand: ['blind_assassin-1', 'martyr-c1'] },
+        { id: 'p2', house: C1, hand: ['mirror_monk-c1'] },
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+    });
+    stateB = applyActionOrThrow(stateB, {
+      type: 'DECLARE_PHASE_CARDS',
+      playerId: 'p1',
+      cardIds: ['blind_assassin-1'],
+    });
+    for (const pid of ['p2', 'p3', 'p4']) {
+      stateB = applyActionOrThrow(stateB, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+    }
+    stateB = applyActionOrThrow(stateB, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p2' });
+    stateB = applyActionOrThrow(stateB, {
+      type: 'REACT_TO_KILL',
+      playerId: 'p2',
+      cardId: 'mirror_monk-c1',
+    });
+
+    // p1 dies immediately with NO reaction window and NO Martyr token!
+    expect(stateB.players.find((p) => p.id === 'p1')!.alive).toBe(false);
+    expect(stateB.players.find((p) => p.id === 'p1')!.tokens).toHaveLength(0);
+    expect(stateB.players.find((p) => p.id === 'p2')!.alive).toBe(true);
+    expect(stateB.round!.pendingReaction).toBeNull();
+    expect(stateB.round!.nightStep).toBe('PHASE_END');
+    expect(
+      applyAction(stateB, { type: 'REACT_TO_KILL', playerId: 'p1', cardId: 'martyr-c1' }).ok,
+    ).toBe(false);
+  });
 });

@@ -216,4 +216,42 @@ describe('No-Tell Timing and Fixed Phase Beats', () => {
     });
     expect(state.round!.nightStep).toBe('PHASE_END');
   });
+
+  it('picks a random legal target (not always seat 0) when a mandatory target timer expires, deterministically by seed', () => {
+    const runJudgeTimeout = (seed: number): string => {
+      let state = createScriptedNightState({
+        phase: 'NIGHT_TRICKSTER',
+        seed,
+        players: [
+          { id: 'p1', house: L1, hand: ['judge-6'] },
+          { id: 'p2', house: C1, hand: [] },
+          { id: 'p3', house: L2, hand: [] },
+          { id: 'p4', house: C2, hand: [] },
+        ],
+      });
+      state = applyActionOrThrow(state, {
+        type: 'DECLARE_PHASE_CARDS',
+        playerId: 'p1',
+        cardIds: ['judge-6'],
+      });
+      for (const pid of ['p2', 'p3', 'p4']) {
+        state = applyActionOrThrow(state, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+      }
+      // Timer expires on Judge's mandatory target choice
+      state = applyActionOrThrow(state, { type: 'ADVANCE_TIMEOUT' });
+      const killed = state.players.find((p) => !p.alive);
+      expect(killed).toBeDefined();
+      return killed!.id;
+    };
+
+    // Deterministic for the same seed
+    expect(runJudgeTimeout(42)).toBe(runJudgeTimeout(42));
+
+    // Across 25 different seeds, multiple distinct seats are picked (not always p1!)
+    const victims = new Set<string>();
+    for (let s = 1; s <= 25; s++) {
+      victims.add(runJudgeTimeout(s * 97));
+    }
+    expect(victims.size).toBeGreaterThanOrEqual(3);
+  });
 });
