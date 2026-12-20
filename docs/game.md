@@ -1,5 +1,7 @@
 # Night of the Ninja • engine contract
 
+> **Historical, not implemented.** This contract recreates a published tabletop game and is not the build target. The app implements the original design in [moonlit-game.md](moonlit-game.md).
+
 Target the supplied first-printing [core rules](https://www.brotherwisegames.com/s/NightoftheNinjaCoreRulebook.pdf) pages 1–4, including the pictured card faces on pages 2–3, and [publisher FAQ](https://www.brotherwisegames.com/s/NightOftheNinjaFAQ.pdf) pages 1–2. Use the FAQ for clarifications. No two-player variant. See [information policy](visibility.md) and [acceptance fixtures](scenarios.md). Freeze all choices under one rules_version per match.
 
 **Evidence boundary.** The PDFs establish the totals, order, effects and scoring. The Ninja multiplicities and Honor mix below are working assumptions. Choices marked V1 are proposed digital rulings for gaps. Implement them consistently in preview, expose the assumptions in the lobby and get the owner's acceptance or better evidence before claiming tabletop fidelity. No fallback to invented card effects.

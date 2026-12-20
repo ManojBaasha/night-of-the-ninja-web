@@ -21,6 +21,7 @@ pnpm lint
 pnpm typecheck
 pnpm test
 pnpm test:integration
+pnpm test:sim
 pnpm build
 pnpm test:e2e
 ```
@@ -56,7 +57,7 @@ Follow the [review checklist](docs/review-checkpoints.md). The implementing mode
 1. [Product and phone flows](docs/product.md) covers the group experience and room lifecycle.
 2. [Hosting and budget](docs/hosting.md) compares delivery methods and gives deployment checks.
 3. [Server contract](docs/server.md) defines storage, permissions, commands and synchronization.
-4. [Engine](docs/game.md), [visibility](docs/visibility.md) and [worked test cases](docs/scenarios.md) define the game-specific implementation.
+4. [Lanterns & Moths engine contract](docs/moonlit-game.md) defines the original game, its private views and acceptance fixtures. [Visibility](docs/visibility.md) still covers departures and phone presentation. The older [tabletop engine notes](docs/game.md) and [scenarios](docs/scenarios.md) are historical and not implemented.
 5. [Verification](docs/tests.md) lists concrete release gates.
 6. [Sequential prompts](prompts/README.md) gives the implementing model one assignment at a time. Start with [AGENTS.md](AGENTS.md).
 

@@ -1,17 +1,17 @@
 # Implementation handoff
 
-Current state is milestone 3.1 complete, with a follow-up fix for signal timestamps on long-idle rooms. Accounts, private rooms and Realtime delivery pass Gates 1–3 against local Supabase. Milestones 4 and 5 are pending an original gameplay specification.
+Current state is milestone 4 (pure engine) implemented on branch `feature/original-game-engine` against the original [Lanterns & Moths contract](docs/moonlit-game.md). Accounts, private rooms and Realtime delivery passed Gates 1–3 against local Supabase in earlier sessions; those integration and browser suites were not rerun in this session (no Docker on the Windows machine). The game is not yet wired into the room service or UI (milestone 5).
 
 | Milestone | Deliverable | Entry condition |
 |---|---|---|
 | [1](prompts/01.md) | Accounts and app shell | Complete |
 | [2](prompts/02.md) | Private rooms and test adapter | Complete |
 | [3](prompts/03.md) | Realtime and reconnect | Complete |
-| [4](prompts/04.md) | Night of the Ninja reducer and projections | Gates 1–3 pass |
+| [4](prompts/04.md) | Lanterns & Moths reducer and projections | Implemented; unit, projection and simulation checks pass |
 | [5](prompts/05.md) | Private game integration | Gate 4 passes |
 | [6](prompts/06.md) | Results UI and release checks | Gate 5 passes |
 
-Use [engine contract](docs/game.md), [private views](docs/visibility.md) and [scenario suite](docs/scenarios.md) as one specification. Preview can use the documented provisional manifest and V1 decisions. Before release verify Ninja multiplicities and Honor counts or record acceptance of the defaults. Review the permanent exit and ambiguous card rulings. Engine and full-match multiplayer tests remain scheduled for later milestones.
+Use the [Lanterns & Moths engine contract](docs/moonlit-game.md) for rules, private views and acceptance fixtures, with [visibility](docs/visibility.md) for departures and phone presentation. Prompts 04–06 still name the tabletop files; read “docs/game.md / docs/scenarios.md” in them as docs/moonlit-game.md. The tabletop contract in docs/game.md is historical and must not be implemented. Balance values (Moth counts, charm mix, awards, 10-ember target) are first-draft and should be playtested.
 
 ## Testing obligations
 
@@ -162,3 +162,27 @@ The additive `20261219000400_signal_retry_bounds.sql` migration checks whether t
 | Rapid readiness | First update reached the peer UI in 188 ms with acknowledgement in 79 ms. The second reached the peer UI in 518 ms with acknowledgement in 411 ms. |
 
 Prompts 04 and 05 require an exact digital recreation of the published game. Both milestones are pending an original gameplay specification. The 20 gameplay scenarios, private gameplay projections, scoring verification, 8,000 simulations, integrated recovery matrix and B1 terminal Chrome playthrough are unrun. Physical-device and hosted checks remain pending. No deployment.
+
+### 2026-12-20 · Milestone 4 · Lanterns & Moths engine
+
+Branch `feature/original-game-engine` from `8afabe9`. The tabletop contract in docs/game.md recreates a published game, so this session wrote an original design and implemented that instead. No hosted changes, purchases or changes to `main`.
+
+- **Specification** — `docs/moonlit-game.md` defines the original game (Lantern and Moth allegiances, seven charms with speeds, two simultaneous watches, a Mirror trade pause, a council exile vote, public embers to 10), its information policy, the departure rules and acceptance fixtures D1–D3, C1–C7, V1–V2, S1–S4, R1–R2 and P1–P3. AGENTS.md, README.md and docs/game.md now point to it.
+- **Engine** — `src/game/{manifest,random,state,actions,effects,score,reduce,project,adapter,index}.ts`. Pure strict TypeScript with no React, database or transport imports. It provides a validated 40-charm manifest, a seeded sfc32 stream stored in state, an ordered queue that can pause for a Mirror decision, a strict-plurality council, scoring that is checked only after all awards, and a void-and-redeal departure path with fresh entropy. The projection is built from an allow-list and shows only aggregate lock progress. `createGameAdapter({ seed, stepId })` satisfies the room service's `MatchAdapter` contract (checked by the type test). Step IDs come from an injected source and rotate only when a new barrier opens.
+- **Tests** — `tests/unit/game` (fixture builders, scenarios, projection privacy, adapter) and `tests/sim/simulate.test.ts` with `vitest.sim.config.mts` and `pnpm test:sim`. To replay one match: `SIM_SEATS=<n> SIM_SEED=<s> pnpm test:sim`.
+
+#### Actual checks
+
+Environment: Windows 11, Node 24.22.1, pnpm 10.22.0 via corepack. Docker, the Supabase CLI stack and psql were unavailable.
+
+| Command or case | Actual outcome |
+|---|---|
+| `pnpm install --frozen-lockfile` | Exit 0. |
+| `pnpm lint`, `pnpm typecheck`, `pnpm build` | Exit 0. |
+| `pnpm test` | Exit 0. 79 passed: the 34 existing tests plus 45 new engine, projection and adapter tests. |
+| `pnpm test:sim` | Exit 0 in 301 s. 1,000/1,000 completed for each count 4–11 (8,000 total), with 0 stalled and 0 failed. Average rounds were 4.7–6.2; the longest match was 13 rounds (4 seats, seed 678). Every charm resolved, and both fizzle sources and all three exile outcomes were reached. The separate retirement campaign completed 700/700 (100 per count, 5–11). Replay of every 100th seed reproduced the final state and every projection. |
+| `pnpm test:integration`, `pnpm test:e2e` | **Not run.** They need Docker and local Supabase. The engine does not touch those paths yet. |
+
+First failure: the first retirement simulation found that a seat retiring during recap kept its leftover charms. `retireSeats` now moves departing hands to the spent pile, and R2 asserts it. On the first typecheck, three test-only tuple typings failed and were fixed. Self-review was done by the implementing model. It checked that rejected inputs leave state and entropy unchanged, that step IDs are never derived from the game stream, that the projection never spreads canonical state, and that every charm sits in exactly one zone.
+
+Pending: wiring the adapter into `roomService` and the command route, the `/play/[id]` UI, results storage, Gate 5 privacy and recovery against the integrated app, browser playthroughs and physical devices (milestones 5–6). The balance values are untested with real players. Next prompt: milestone 5, with docs/moonlit-game.md as the rules source.
