@@ -125,8 +125,92 @@ export const NINJA_DECK_CONFIG: readonly NinjaCardSpec[] = [
   },
 ];
 
+export const RULES_VERSION = '1.0.0-v1';
 export const MIN_PLAYERS = 4;
 export const MAX_PLAYERS = 11;
+export const EXPECTED_NINJA_COUNT = 33;
+export const EXPECTED_HOUSE_COUNT = 11;
+
+const SUPPORTED_NINJA_KINDS = new Set<NinjaCardKind>([
+  'SPY',
+  'MYSTIC',
+  'SHAPESHIFTER',
+  'GRAVE_DIGGER',
+  'TROUBLEMAKER',
+  'SPIRIT_MERCHANT',
+  'THIEF',
+  'JUDGE',
+  'BLIND_ASSASSIN',
+  'SHINOBI',
+  'MIRROR_MONK',
+  'MARTYR',
+  'MASTERMIND',
+]);
+
+const NIGHT_CATEGORIES = new Set<NinjaCardCategory>([
+  'SPY',
+  'MYSTIC',
+  'TRICKSTER',
+  'BLIND_ASSASSIN',
+  'SHINOBI',
+]);
+
+export function validateNinjaDeck(deck: readonly NinjaCard[]): void {
+  if (deck.length !== EXPECTED_NINJA_COUNT) {
+    throw new Error(
+      `Invalid Ninja deck manifest: expected ${EXPECTED_NINJA_COUNT} cards, got ${deck.length}`,
+    );
+  }
+
+  const seenIds = new Set<string>();
+  const seenPriorityByCategory = new Map<NinjaCardCategory, Set<number>>();
+
+  for (const card of deck) {
+    if (seenIds.has(card.id)) {
+      throw new Error(`Invalid Ninja deck manifest: duplicate card ID "${card.id}"`);
+    }
+    seenIds.add(card.id);
+
+    if (!SUPPORTED_NINJA_KINDS.has(card.kind)) {
+      throw new Error(`Invalid Ninja deck manifest: unsupported card kind "${String(card.kind)}"`);
+    }
+
+    if (NIGHT_CATEGORIES.has(card.category)) {
+      if (card.initiative === null || !Number.isInteger(card.initiative) || card.initiative < 1) {
+        throw new Error(
+          `Invalid Ninja deck manifest: night card "${card.id}" must have a positive integer initiative`,
+        );
+      }
+      let set = seenPriorityByCategory.get(card.category);
+      if (!set) {
+        set = new Set<number>();
+        seenPriorityByCategory.set(card.category, set);
+      }
+      if (set.has(card.initiative)) {
+        throw new Error(
+          `Invalid Ninja deck manifest: duplicate priority ${card.initiative} in category ${card.category}`,
+        );
+      }
+      set.add(card.initiative);
+    }
+  }
+}
+
+export function validateFullHouseCatalog(): void {
+  const full = createHouseDeck(MAX_PLAYERS);
+  if (full.length !== EXPECTED_HOUSE_COUNT) {
+    throw new Error(
+      `Invalid House catalog: expected ${EXPECTED_HOUSE_COUNT} houses, got ${full.length}`,
+    );
+  }
+  const seenIds = new Set<string>();
+  for (const h of full) {
+    if (seenIds.has(h.id)) {
+      throw new Error(`Invalid House catalog: duplicate House ID "${h.id}"`);
+    }
+    seenIds.add(h.id);
+  }
+}
 
 export function createNinjaDeck(
   config: readonly NinjaCardSpec[] = NINJA_DECK_CONFIG,

@@ -187,5 +187,15 @@ export interface RoundSummary {
   mastermindPlayerId: string | null;
   roninWinnerId: string | null;
   awardedPlayerIds: string[];
+  /** Houses publicly revealed by the end of Reveal (survivors + prior public flips; never dead hidden Houses) */
   revealedHouses: Record<string, HouseCard>;
+}
+
+export interface FinalStanding {
+  playerId: string;
+  name: string;
+  /** Standard competition ranking (1, 1, 3) by Honor descending, no survival tiebreak */
+  place: number;
+  score: number;
+  tokens: HonorTokenValue[];
 }

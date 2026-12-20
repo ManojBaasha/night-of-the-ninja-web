@@ -1,5 +1,6 @@
 import {
   DEFAULT_ROOM_SETTINGS,
+  type FinalStanding,
   type GameLogEntry,
   type GamePhase,
   type HonorToken,
@@ -12,6 +13,12 @@ import {
   type RoomSettings,
   type RoundSummary,
 } from '@notn/shared';
+import {
+  createNinjaDeck,
+  RULES_VERSION,
+  validateFullHouseCatalog,
+  validateNinjaDeck,
+} from './data/deck.js';
 import {
   createShuffledTokenBags,
   DEFAULT_EXTRA_HONOR_TOKEN_DISTRIBUTION,
@@ -27,9 +34,11 @@ export interface PlayerState {
   alive: boolean;
   /** True current House card (may change silently if Shapeshifter swaps it) */
   houseCard: HouseCard | null;
-  /** The House card this player originally looked at (never silently updates on Shapeshifter swap) */
+  /** The House card this player originally looked at */
   seenHouseCard: HouseCard | null;
-  /** Publicly revealed via Troublemaker, Thief, Judge, or House Reveal */
+  /** Locked by Shapeshifter (even on no-swap) so player cannot freely re-check their House */
+  houseInspectionLocked: boolean;
+  /** Publicly revealed via Troublemaker, Thief, Judge, or surviving House Reveal */
   houseRevealed: boolean;
   /** Unplayed Ninja cards currently in hand */
   hand: NinjaCard[];
@@ -143,6 +152,9 @@ export interface RoundState {
 
 export interface GameState {
   roomCode: string;
+  rulesVersion: string;
+  /** Fresh opaque ID minted on every distinct input barrier */
+  stepId: string;
   hostId: string | null;
   settings: RoomSettings;
   rngSeed: number;
@@ -159,6 +171,8 @@ export interface GameState {
   reserveTokenBag: HonorToken[];
   lastRoundSummary: RoundSummary | null;
   winnerIds: string[];
+  /** Populated ONLY at GAME_OVER with competition ranking (1, 1, 3) */
+  finalStandings: FinalStanding[] | null;
   log: GameLogEntry[];
   nextSeq: number;
 }
@@ -172,6 +186,10 @@ export interface CreateGameOptions {
 }
 
 export function createInitialGameState(options: CreateGameOptions): GameState {
+  // Startup manifest validation: fail fast on invalid deck, houses, or token totals
+  validateNinjaDeck(createNinjaDeck());
+  validateFullHouseCatalog();
+
   const initialSeed = options.seed ?? 1337;
   const bags = createShuffledTokenBags(
     initialSeed,
@@ -180,6 +198,8 @@ export function createInitialGameState(options: CreateGameOptions): GameState {
   );
   return {
     roomCode: options.roomCode,
+    rulesVersion: RULES_VERSION,
+    stepId: 'step-1',
     hostId: null,
     settings: { ...DEFAULT_ROOM_SETTINGS, ...options.settings },
     rngSeed: bags.nextSeed,
@@ -193,8 +213,9 @@ export function createInitialGameState(options: CreateGameOptions): GameState {
     reserveTokenBag: bags.reserveBag,
     lastRoundSummary: null,
     winnerIds: [],
+    finalStandings: null,
     log: [],
-    nextSeq: 1,
+    nextSeq: 2,
   };
 }
 

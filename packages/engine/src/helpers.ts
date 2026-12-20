@@ -75,6 +75,10 @@ export function formatHouseCard(card: HouseCard): string {
   return `${label} ${card.rank}`;
 }
 
+export function bumpStepId(state: GameState): void {
+  state.stepId = `step-${state.nextSeq++}`;
+}
+
 export function appendLog(
   state: GameState,
   nowMs: number,

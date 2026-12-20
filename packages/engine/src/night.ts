@@ -2,6 +2,7 @@ import type { NightPhase, NinjaCard } from '@notn/shared';
 import {
   addKnowledge,
   appendLog,
+  bumpStepId,
   drawHonorToken,
   formatHouseCard,
   getLivingPlayers,
@@ -32,6 +33,7 @@ export function startNightPhase(
   round.pendingAction = null;
   round.pendingReaction = null;
   state.deadline = nowMs + state.settings.phaseBeatMs;
+  bumpStepId(state);
 
   appendLog(state, nowMs, `${getPhaseLabel(phase)} Phase begins.`);
 }
@@ -41,6 +43,7 @@ export function enterDeclareStep(state: GameState, nowMs: number): void {
   round.nightStep = 'DECLARE';
   round.declaredCards = {};
   state.deadline = nowMs + state.settings.declareMs;
+  bumpStepId(state);
 
   // If zero living players remain, skip straight to PHASE_END beat (never instant skip)
   if (getLivingPlayers(state).length === 0) {
@@ -54,6 +57,7 @@ export function enterPhaseEnd(state: GameState, nowMs: number): void {
   round.pendingAction = null;
   round.pendingReaction = null;
   state.deadline = nowMs + state.settings.phaseBeatMs;
+  bumpStepId(state);
 }
 
 export function handleDeclarePhaseCards(
@@ -219,6 +223,7 @@ export function advanceResolutionQueue(state: GameState, nowMs: number): void {
           cardKind: card.kind,
         };
         state.deadline = nowMs + state.settings.resolveActionMs;
+        bumpStepId(state);
         return;
       }
 
@@ -233,6 +238,7 @@ export function advanceResolutionQueue(state: GameState, nowMs: number): void {
           card,
         };
         state.deadline = nowMs + state.settings.resolveActionMs;
+        bumpStepId(state);
         return;
       }
 
@@ -259,6 +265,7 @@ export function advanceResolutionQueue(state: GameState, nowMs: number): void {
           offeredCards,
         };
         state.deadline = nowMs + state.settings.resolveActionMs;
+        bumpStepId(state);
         return;
       }
 
@@ -274,6 +281,7 @@ export function advanceResolutionQueue(state: GameState, nowMs: number): void {
           card,
         };
         state.deadline = nowMs + state.settings.resolveActionMs;
+        bumpStepId(state);
         return;
       }
 
@@ -302,6 +310,7 @@ export function advanceResolutionQueue(state: GameState, nowMs: number): void {
           card,
         };
         state.deadline = nowMs + state.settings.resolveActionMs;
+        bumpStepId(state);
         return;
       }
 
@@ -326,6 +335,7 @@ export function advanceResolutionQueue(state: GameState, nowMs: number): void {
           cardKind: 'JUDGE',
         };
         state.deadline = nowMs + state.settings.resolveActionMs;
+        bumpStepId(state);
         return;
       }
 
@@ -348,6 +358,7 @@ export function advanceResolutionQueue(state: GameState, nowMs: number): void {
           cardKind: card.kind,
         };
         state.deadline = nowMs + state.settings.resolveActionMs;
+        bumpStepId(state);
         return;
       }
 
@@ -380,6 +391,7 @@ function openReactionWindow(
     sourceCardKind,
   };
   state.deadline = nowMs + state.settings.reactionMs;
+  bumpStepId(state);
 
   const attacker = getPlayer(state, attackerId)!;
   const target = getPlayer(state, targetId)!;
@@ -473,6 +485,12 @@ export function handleSelectTarget(
         houseCard: target.houseCard!,
       };
       state.deadline = nowMs + state.settings.resolveActionMs;
+      bumpStepId(state);
+      appendLog(
+        state,
+        nowMs,
+        `${actor.name} (Troublemaker) is inspecting ${target.name}'s House...`,
+      );
       appendLog(
         state,
         nowMs,
@@ -517,6 +535,7 @@ export function handleSelectTarget(
         houseCard: target.houseCard!,
       };
       state.deadline = nowMs + state.settings.resolveActionMs;
+      bumpStepId(state);
       appendLog(
         state,
         nowMs,
@@ -562,6 +581,7 @@ export function handleSelectTwoTargets(
     return { ok: false, code: 'INVALID_TARGET', error: 'Invalid target player.' };
   }
 
+  const actor = getPlayer(state, playerId)!;
   round.pendingAction = {
     kind: 'DECIDE_SWAP',
     actorId: playerId,
@@ -572,7 +592,13 @@ export function handleSelectTwoTargets(
     houseB: targetB.houseCard!,
   };
   state.deadline = nowMs + state.settings.resolveActionMs;
+  bumpStepId(state);
 
+  appendLog(
+    state,
+    nowMs,
+    `${actor.name} (Shapeshifter) selected ${targetA.name} and ${targetB.name}...`,
+  );
   appendLog(
     state,
     nowMs,
@@ -606,8 +632,15 @@ export function handleShapeshifterDecide(
     const tmp = targetA.houseCard;
     targetA.houseCard = targetB.houseCard;
     targetB.houseCard = tmp;
-    // Swapped players may NOT look at their new House cards -> seenHouseCard stays untouched!
   }
+
+  // V1 lock: lock free inspection for BOTH selected seats even on no-swap to conceal the decision.
+  // Also re-cover any previously exposed House (e.g. Grave Digger recovering Shapeshifter),
+  // leaving prior public reveals in the log as history.
+  targetA.houseInspectionLocked = true;
+  targetB.houseInspectionLocked = true;
+  targetA.houseRevealed = false;
+  targetB.houseRevealed = false;
 
   round.shapeshifterActed = true;
 
@@ -870,6 +903,7 @@ export function handleSpiritMerchantPeek(
       peekedTokenValue,
     };
     state.deadline = nowMs + state.settings.resolveActionMs;
+    bumpStepId(state);
     return { ok: true, state };
   }
 

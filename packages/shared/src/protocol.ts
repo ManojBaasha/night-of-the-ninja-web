@@ -12,6 +12,11 @@ export const RoomSettingsPatchSchema = z.object({
   winningHonorScore: z.number().int().min(4).max(30).optional(),
 });
 
+const optionalStepId = {
+  /** Optional barrier guard: if provided, must match current GameState.stepId */
+  stepId: z.string().min(1).optional(),
+};
+
 export const GameActionSchema = z.discriminatedUnion('type', [
   // Lobby actions
   z.object({
@@ -36,6 +41,7 @@ export const GameActionSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('START_GAME'),
     playerId: z.string().min(1),
+    ...optionalStepId,
   }),
   z.object({
     type: z.literal('TOGGLE_PAUSE'),
@@ -46,11 +52,13 @@ export const GameActionSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('READY_HOUSE_VIEW'),
     playerId: z.string().min(1),
+    ...optionalStepId,
   }),
   z.object({
     type: z.literal('DRAFT_PICK'),
     playerId: z.string().min(1),
     cardId: z.string().min(1),
+    ...optionalStepId,
   }),
 
   // Night Phase — Declare (every living player answers Play or Pass)
@@ -58,6 +66,7 @@ export const GameActionSchema = z.discriminatedUnion('type', [
     type: z.literal('DECLARE_PHASE_CARDS'),
     playerId: z.string().min(1),
     cardIds: z.array(z.string().min(1)),
+    ...optionalStepId,
   }),
 
   // Night Phase — Card Resolution
@@ -65,28 +74,33 @@ export const GameActionSchema = z.discriminatedUnion('type', [
     type: z.literal('SELECT_TARGET'),
     playerId: z.string().min(1),
     targetId: z.string().min(1),
+    ...optionalStepId,
   }),
   z.object({
     type: z.literal('SELECT_TWO_TARGETS'),
     playerId: z.string().min(1),
     targetAId: z.string().min(1),
     targetBId: z.string().min(1),
+    ...optionalStepId,
   }),
   z.object({
     type: z.literal('SHAPESHIFTER_DECIDE'),
     playerId: z.string().min(1),
     swap: z.boolean(),
+    ...optionalStepId,
   }),
   z.object({
     type: z.literal('GRAVE_DIGGER_PICK'),
     playerId: z.string().min(1),
     cardId: z.string().min(1),
     playImmediately: z.boolean(),
+    ...optionalStepId,
   }),
   z.object({
     type: z.literal('TROUBLEMAKER_DECIDE'),
     playerId: z.string().min(1),
     reveal: z.boolean(),
+    ...optionalStepId,
   }),
   z.object({
     type: z.literal('SPIRIT_MERCHANT_PEEK'),
@@ -94,6 +108,7 @@ export const GameActionSchema = z.discriminatedUnion('type', [
     targetId: z.string().min(1),
     peekType: z.enum(['HOUSE', 'TOKEN']),
     tokenIndex: z.number().int().min(0).optional(),
+    ...optionalStepId,
   }),
   z.object({
     type: z.literal('SPIRIT_MERCHANT_SWAP'),
@@ -101,17 +116,20 @@ export const GameActionSchema = z.discriminatedUnion('type', [
     swap: z.boolean(),
     myTokenIndex: z.number().int().min(0).optional(),
     theirTokenIndex: z.number().int().min(0).optional(),
+    ...optionalStepId,
   }),
   z.object({
     type: z.literal('THIEF_STEAL'),
     playerId: z.string().min(1),
     targetId: z.string().min(1).nullable(),
     theirTokenIndex: z.number().int().min(0).optional(),
+    ...optionalStepId,
   }),
   z.object({
     type: z.literal('SHINOBI_DECIDE'),
     playerId: z.string().min(1),
     kill: z.boolean(),
+    ...optionalStepId,
   }),
 
   // Night Phase — Reaction Window (Blind Assassin / Shinobi kill)
@@ -120,11 +138,13 @@ export const GameActionSchema = z.discriminatedUnion('type', [
     playerId: z.string().min(1),
     /** Null = no reaction / accept fate */
     cardId: z.string().min(1).nullable(),
+    ...optionalStepId,
   }),
 
   // Server-driven timer / fixed beat advancement
   z.object({
     type: z.literal('ADVANCE_TIMEOUT'),
+    ...optionalStepId,
   }),
 ]);
 

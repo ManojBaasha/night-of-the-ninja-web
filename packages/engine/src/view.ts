@@ -5,8 +5,10 @@ import type {
   PublicLogEntry,
   PublicPlayerView,
   SelfPlayerView,
+  SubmissionProgress,
 } from '@notn/shared';
 import {
+  getLivingPlayers,
   getMatchingCardsForPhase,
   getPlayer,
   getReactionCards,
@@ -15,7 +17,20 @@ import {
   isNightPhase,
   playerHonorTotal,
 } from './helpers.js';
-import type { GameState } from './state.js';
+import type { GameState, PendingAction } from './state.js';
+
+function getPublicTargetIdsForPendingAction(pending: PendingAction): string[] {
+  switch (pending.kind) {
+    case 'DECIDE_SWAP':
+      return [pending.targetAId, pending.targetBId];
+    case 'DECIDE_REVEAL':
+    case 'SPIRIT_MERCHANT_SWAP':
+    case 'SHINOBI_DECIDE_KILL':
+      return [pending.targetId];
+    default:
+      return [];
+  }
+}
 
 function buildPromptView(
   state: GameState,
@@ -80,12 +95,13 @@ function buildPromptView(
         const pending = round.pendingAction;
         if (!pending) return null;
 
-        // Non-actors NEVER see private peeked cards or targets
+        // Non-actors NEVER see private peeked cards, but DO see named targets already selected
         if (viewerId !== pending.actorId) {
           return {
             kind: 'WAITING_FOR_ACTION',
             actorId: pending.actorId,
             cardKind: pending.card.kind,
+            targetIds: getPublicTargetIdsForPendingAction(pending),
           };
         }
 
@@ -210,17 +226,6 @@ export function projectStateForPlayer(
   const isGameOver = state.phase === 'GAME_OVER';
 
   const players: PublicPlayerView[] = state.players.map((p) => {
-    let hasSubmitted = false;
-    if (round) {
-      if (state.phase === 'HOUSE_VIEW') {
-        hasSubmitted = round.houseViewReadyIds.includes(p.id);
-      } else if (state.phase === 'DRAFT_PICK_1' || state.phase === 'DRAFT_PICK_2') {
-        hasSubmitted = round.draftPicks[p.id] !== undefined;
-      } else if (isNightPhase(state.phase) && round.nightStep === 'DECLARE') {
-        hasSubmitted = round.declaredCards[p.id] !== undefined;
-      }
-    }
-
     const playedCards = round
       ? round.playedCards
           .filter((rec) => rec.playerId === p.id)
@@ -238,11 +243,31 @@ export function projectStateForPlayer(
         p.houseRevealed && p.houseCard ? { ...p.houseCard } : null,
       playedCards,
       handCount: p.hand.length,
-      hasSubmitted,
       finalTokens: isGameOver ? p.tokens.map((t) => t.value) : null,
       finalScore: isGameOver ? playerHonorTotal(p) : null,
     };
   });
+
+  // Aggregate locked-in count only (never reveal WHICH individual player has/hasn't locked in)
+  let submissionProgress: SubmissionProgress | null = null;
+  if (round) {
+    if (state.phase === 'HOUSE_VIEW') {
+      submissionProgress = {
+        submitted: round.houseViewReadyIds.length,
+        total: state.players.length,
+      };
+    } else if (state.phase === 'DRAFT_PICK_1' || state.phase === 'DRAFT_PICK_2') {
+      submissionProgress = {
+        submitted: Object.keys(round.draftPicks).length,
+        total: state.players.length,
+      };
+    } else if (isNightPhase(state.phase) && round.nightStep === 'DECLARE') {
+      submissionProgress = {
+        submitted: Object.keys(round.declaredCards).length,
+        total: getLivingPlayers(state).length,
+      };
+    }
+  }
 
   let self: SelfPlayerView | null = null;
   if (viewerId !== null) {
@@ -253,9 +278,20 @@ export function projectStateForPlayer(
         (state.phase === 'DRAFT_PICK_1' || state.phase === 'DRAFT_PICK_2') &&
         round.draftPicks[me.id] === undefined;
 
+      // Public flip overrides Shapeshifter inspection lock; otherwise locked = Covered (null)
+      const visibleOwnHouse =
+        me.houseRevealed && me.houseCard
+          ? { ...me.houseCard }
+          : me.houseInspectionLocked
+            ? null
+            : me.seenHouseCard
+              ? { ...me.seenHouseCard }
+              : null;
+
       self = {
         id: me.id,
-        seenHouseCard: me.seenHouseCard ? { ...me.seenHouseCard } : null,
+        seenHouseCard: visibleOwnHouse,
+        houseInspectionLocked: me.houseInspectionLocked,
         hand: me.hand.map((c) => ({ ...c })),
         tokens: me.tokens.map((t) => t.value),
         totalHonor: playerHonorTotal(me),
@@ -285,6 +321,8 @@ export function projectStateForPlayer(
 
   return {
     roomCode: state.roomCode,
+    rulesVersion: state.rulesVersion,
+    stepId: state.stepId,
     hostId: state.hostId,
     settings: { ...state.settings },
     phase: state.phase,
@@ -292,6 +330,7 @@ export function projectStateForPlayer(
     roundNumber: round?.number ?? 0,
     deadline: state.deadline,
     paused: state.paused,
+    submissionProgress,
     players,
     self,
     prompt: buildPromptView(state, viewerId),
@@ -310,6 +349,9 @@ export function projectStateForPlayer(
         }
       : null,
     winnerIds: [...state.winnerIds],
+    finalStandings: state.finalStandings
+      ? state.finalStandings.map((s) => ({ ...s, tokens: [...s.tokens] }))
+      : null,
     log,
   };
 }

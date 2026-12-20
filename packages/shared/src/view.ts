@@ -1,4 +1,5 @@
 import type {
+  FinalStanding,
   GamePhase,
   HonorTokenValue,
   HouseCard,
@@ -32,8 +33,6 @@ export interface PublicPlayerView {
   playedCards: NinjaCard[];
   /** Number of unplayed Ninja cards currently held (public tabletop info) */
   handCount: number;
-  /** Whether this player has submitted in the current simultaneous step */
-  hasSubmitted: boolean;
   /** Populated ONLY at GAME_OVER */
   finalTokens: HonorTokenValue[] | null;
   /** Populated ONLY at GAME_OVER */
@@ -42,15 +41,20 @@ export interface PublicPlayerView {
 
 export interface SelfPlayerView {
   id: string;
-  /** The House card this player originally looked at (does NOT silently change after Shapeshifter!) */
+  /**
+   * The House card this player can currently view.
+   * Becomes `null` ("Covered") if locked by Shapeshifter (until a public flip overrides it).
+   */
   seenHouseCard: HouseCard | null;
+  /** True when Shapeshifter selected this player (even on no-swap), locking free inspection */
+  houseInspectionLocked: boolean;
   hand: NinjaCard[];
   tokens: HonorTokenValue[];
   totalHonor: number;
   knowledge: PlayerKnowledgeEntry[];
   /** Only populated during DRAFT_PICK_1 / DRAFT_PICK_2 before this player has picked */
   draftPack: NinjaCard[] | null;
-  /** Whether a Shapeshifter has acted this round (UI hint that seenHouseCard or intel may be stale) */
+  /** Whether a Shapeshifter has acted this round (UI hint that earlier intel may be stale) */
   shapeshifterActedThisRound: boolean;
 }
 
@@ -143,6 +147,8 @@ export type ActivePromptView =
       kind: 'WAITING_FOR_ACTION';
       actorId: string;
       cardKind: NinjaCardKind;
+      /** Named target(s) already chosen for multi-step resolution (public table info; never peeked values) */
+      targetIds: string[];
     }
   | {
       kind: 'WAITING_FOR_REACTION';
@@ -151,8 +157,16 @@ export type ActivePromptView =
       sourceCardKind: 'BLIND_ASSASSIN' | 'SHINOBI';
     };
 
+export interface SubmissionProgress {
+  submitted: number;
+  total: number;
+}
+
 export interface PlayerGameView {
   roomCode: string;
+  rulesVersion: string;
+  /** Fresh opaque ID per distinct input barrier; pass back on actions to prevent stale double-taps */
+  stepId: string;
   hostId: string | null;
   settings: RoomSettings;
   phase: GamePhase;
@@ -160,6 +174,8 @@ export interface PlayerGameView {
   roundNumber: number;
   deadline: number | null;
   paused: boolean;
+  /** Aggregate locked-in count during simultaneous steps (never reveals WHICH player hasn't submitted) */
+  submissionProgress: SubmissionProgress | null;
   players: PublicPlayerView[];
   /** Null for spectators */
   self: SelfPlayerView | null;
@@ -170,5 +186,7 @@ export interface PlayerGameView {
   discardCount: number;
   lastRoundSummary: RoundSummary | null;
   winnerIds: string[];
+  /** Populated ONLY at GAME_OVER with competition places (1, 1, 3) */
+  finalStandings: FinalStanding[] | null;
   log: PublicLogEntry[];
 }

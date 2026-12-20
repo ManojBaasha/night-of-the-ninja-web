@@ -7,6 +7,7 @@ import {
 } from './data/deck.js';
 import {
   appendLog,
+  bumpStepId,
   formatHouseCard,
   getPlayer,
   isNightPhase,
@@ -38,6 +39,9 @@ function startNewRound(state: GameState, nowMs: number): void {
   const shuffledNinjas = shuffle(createNinjaDeck(), shuffledHouses.nextSeed);
   state.rngSeed = shuffledNinjas.nextSeed;
 
+  // Clear previous round's private log entries (public history stays intact)
+  state.log = state.log.filter((e) => e.visibility === 'PUBLIC');
+
   const draftPacks: Record<string, NinjaCard[]> = {};
   for (let i = 0; i < playerCount; i++) {
     const player = state.players[i]!;
@@ -45,8 +49,10 @@ function startNewRound(state: GameState, nowMs: number): void {
     player.alive = true;
     player.houseCard = houseCard;
     player.seenHouseCard = houseCard;
+    player.houseInspectionLocked = false;
     player.houseRevealed = false;
     player.hand = [];
+    player.knowledge = [];
     draftPacks[player.id] = shuffledNinjas.items.slice(i * 3, i * 3 + 3);
   }
 
@@ -54,6 +60,7 @@ function startNewRound(state: GameState, nowMs: number): void {
 
   state.phase = 'HOUSE_VIEW';
   state.deadline = nowMs + state.settings.houseViewMs;
+  bumpStepId(state);
   state.round = {
     number: nextRoundNum,
     nightStep: null,
@@ -85,6 +92,7 @@ function enterDraftPick1(state: GameState, nowMs: number): void {
   state.phase = 'DRAFT_PICK_1';
   state.round!.draftPicks = {};
   state.deadline = nowMs + state.settings.draftPickMs;
+  bumpStepId(state);
   appendLog(state, nowMs, 'Ninja Draft (Pick 1 of 3) started.');
 }
 
@@ -111,6 +119,7 @@ function completeDraftPick1(state: GameState, nowMs: number): void {
   round.draftPicks = {};
   state.phase = 'DRAFT_PICK_2';
   state.deadline = nowMs + state.settings.draftPickMs;
+  bumpStepId(state);
   appendLog(state, nowMs, 'Cards passed left. Ninja Draft (Pick 2 of 2) started.');
 }
 
@@ -174,6 +183,9 @@ function cloneGameState(prev: GameState): GameState {
     tokenBag: [...prev.tokenBag],
     reserveTokenBag: [...prev.reserveTokenBag],
     winnerIds: [...prev.winnerIds],
+    finalStandings: prev.finalStandings
+      ? prev.finalStandings.map((s) => ({ ...s, tokens: [...s.tokens] }))
+      : null,
     log: [...prev.log],
   };
 }
@@ -196,6 +208,16 @@ export function applyAction(
     };
   }
   const action = parsed.data;
+
+  // Idempotency / stale-input barrier guard
+  if ('stepId' in action && action.stepId !== undefined && action.stepId !== prevState.stepId) {
+    return {
+      ok: false,
+      code: 'STALE_STEP',
+      error: `Stale action stepId "${action.stepId}" (current is "${prevState.stepId}").`,
+    };
+  }
+
   const state: GameState = cloneGameState(prevState);
 
   // Pause / unpause works in any active phase (host only)
@@ -255,6 +277,7 @@ export function applyAction(
         alive: true,
         houseCard: null,
         seenHouseCard: null,
+        houseInspectionLocked: false,
         houseRevealed: false,
         hand: [],
         tokens: [],
@@ -317,6 +340,18 @@ export function applyAction(
           error: `Need between ${MIN_PLAYERS} and ${MAX_PLAYERS} players to start.`,
         };
       }
+      // Shuffle seat ring once at match start (keeping hostId independent of seat order)
+      const shuffledSeats = shuffle(state.players, state.rngSeed);
+      state.rngSeed = shuffledSeats.nextSeed;
+      state.players = shuffledSeats.items;
+      state.players.forEach((p, idx) => {
+        p.seat = idx;
+      });
+      appendLog(
+        state,
+        nowMs,
+        `Seats shuffled: ${state.players.map((p) => p.name).join(' → ')}.`,
+      );
       startNewRound(state, nowMs);
       return { ok: true, state };
     }

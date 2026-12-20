@@ -1,6 +1,7 @@
-import type { HouseCard, RoundSummary } from '@notn/shared';
+import type { FinalStanding, HouseCard, RoundSummary } from '@notn/shared';
 import {
   appendLog,
+  bumpStepId,
   drawHonorToken,
   formatHouseCard,
   getLivingPlayers,
@@ -30,8 +31,9 @@ export function compareSurvivingHouseRanks(
 }
 
 /**
- * Enters HOUSE_REVEAL: reveals surviving Houses (and all Houses for end-of-round verification),
- * checks for surviving Mastermind, and computes the round winner without awarding tokens yet.
+ * Enters HOUSE_REVEAL: flips ONLY surviving players' Houses (plus surviving Mastermind),
+ * preserving any prior public reveals (Thief/Judge/Troublemaker) on dead players without
+ * revealing dead players' still-hidden Houses.
  */
 export function enterHouseReveal(state: GameState, nowMs: number): void {
   const round = state.round!;
@@ -40,16 +42,21 @@ export function enterHouseReveal(state: GameState, nowMs: number): void {
   round.pendingAction = null;
   round.pendingReaction = null;
   state.deadline = nowMs + state.settings.revealBeatMs;
+  bumpStepId(state);
 
-  const revealedHouses: Record<string, HouseCard> = {};
-  for (const player of state.players) {
-    if (player.houseCard) {
-      player.houseRevealed = true;
-      revealedHouses[player.id] = player.houseCard;
+  const survivors = getLivingPlayers(state);
+  for (const survivor of survivors) {
+    if (survivor.houseCard) {
+      survivor.houseRevealed = true;
     }
   }
 
-  const survivors = getLivingPlayers(state);
+  const revealedHouses: Record<string, HouseCard> = {};
+  for (const player of state.players) {
+    if (player.houseRevealed && player.houseCard) {
+      revealedHouses[player.id] = player.houseCard;
+    }
+  }
 
   // Check if any living player holds Mastermind
   let mastermindPlayerId: string | null = null;
@@ -171,6 +178,7 @@ export function enterScoring(state: GameState, nowMs: number): void {
   const summary = state.lastRoundSummary;
   state.phase = 'SCORING';
   state.deadline = nowMs + state.settings.scoringBeatMs;
+  bumpStepId(state);
 
   if (summary) {
     for (const pid of summary.awardedPlayerIds) {
@@ -207,13 +215,50 @@ export function enterScoring(state: GameState, nowMs: number): void {
   }
 }
 
+export function computeFinalStandings(state: GameState): FinalStanding[] {
+  const ranked = state.players
+    .map((p) => ({
+      playerId: p.id,
+      name: p.name,
+      seat: p.seat,
+      score: playerHonorTotal(p),
+      tokens: p.tokens.map((t) => t.value),
+    }))
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.seat - b.seat;
+    });
+
+  const standings: FinalStanding[] = [];
+  let prevScore: number | null = null;
+  let prevPlace = 1;
+
+  for (let i = 0; i < ranked.length; i++) {
+    const entry = ranked[i]!;
+    const place = prevScore !== null && entry.score === prevScore ? prevPlace : i + 1;
+    prevScore = entry.score;
+    prevPlace = place;
+    standings.push({
+      playerId: entry.playerId,
+      name: entry.name,
+      place,
+      score: entry.score,
+      tokens: entry.tokens,
+    });
+  }
+
+  return standings;
+}
+
 export function finishScoring(state: GameState, nowMs: number): 'GAME_OVER' | 'NEXT_ROUND' {
   if (state.winnerIds.length > 0) {
     state.phase = 'GAME_OVER';
     state.deadline = null;
-    if (state.round) {
-      state.round.nightStep = null;
-    }
+    bumpStepId(state);
+
+    // Compute competition standings (1, 1, 3) before scrubbing terminal state
+    state.finalStandings = computeFinalStandings(state);
+
     const winnerNames = state.winnerIds
       .map((id) => {
         const p = state.players.find((pl) => pl.id === id);
@@ -221,6 +266,23 @@ export function finishScoring(state: GameState, nowMs: number): 'GAME_OVER' | 'N
       })
       .join(' & ');
     appendLog(state, nowMs, `Game over! Winner: ${winnerNames}.`);
+
+    // Terminal state scrub: discard hidden cards, private observations, private logs, and RNG entropy
+    state.rngSeed = 0;
+    state.tokenBag = [];
+    state.reserveTokenBag = [];
+    state.round = null;
+    state.log = state.log.filter((e) => e.visibility === 'PUBLIC');
+    for (const p of state.players) {
+      p.hand = [];
+      p.knowledge = [];
+      p.seenHouseCard = null;
+      p.houseInspectionLocked = false;
+      if (!p.houseRevealed) {
+        p.houseCard = null;
+      }
+    }
+
     return 'GAME_OVER';
   }
   return 'NEXT_ROUND';
