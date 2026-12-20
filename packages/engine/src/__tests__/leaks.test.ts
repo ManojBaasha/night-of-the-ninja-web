@@ -117,6 +117,24 @@ function assertNoLeaksForViewer(state: GameState, viewerId: string | null): void
       expectedOwnHouse,
       `seenHouseCard mismatch (possible Shapeshifter lock leak) for ${viewerId}`,
     );
+
+    // Knowledge entries must strictly belong to viewerId (never another player's private intel / seat notes)
+    const otherKnowledgeIds = new Set<string>();
+    for (const other of state.players) {
+      if (other.id !== viewerId) {
+        for (const k of other.knowledge) otherKnowledgeIds.add(k.id);
+      }
+    }
+    for (const k of view.self.knowledge) {
+      if (otherKnowledgeIds.has(k.id)) {
+        throw new Error(`Leaked another player's private knowledge ${k.id} to ${viewerId}`);
+      }
+    }
+    for (const otherId of otherKnowledgeIds) {
+      if (serialized.includes(`"${otherId}"`)) {
+        throw new Error(`Serialized view of ${viewerId} contained another player's intel ID ${otherId}`);
+      }
+    }
   }
 
   // 4. Prompt must NEVER expose secret peeks to non-actors (public targetIds are allowed)

@@ -953,4 +953,229 @@ describe('All 13 Ninja Cards and Special Interactions', () => {
       applyAction(stateB, { type: 'REACT_TO_KILL', playerId: 'p1', cardId: 'martyr-c1' }).ok,
     ).toBe(false);
   });
+
+  it('records immediate round intel the exact moment every private peek card resolves (Spy, Mystic, Shinobi, Troublemaker, Shapeshifter, Spirit Merchant, Grave Digger)', () => {
+    // 1. Spy — immediate on SELECT_TARGET
+    {
+      let s = createScriptedNightState({
+        phase: 'NIGHT_SPY',
+        players: [
+          { id: 'p1', house: L1, hand: ['spy-1'] },
+          { id: 'p2', house: C1, hand: ['thief-5'] },
+          { id: 'p3', house: L2, hand: [] },
+          { id: 'p4', house: C2, hand: [] },
+        ],
+      });
+      s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: 'p1', cardIds: ['spy-1'] });
+      for (const id of ['p2', 'p3', 'p4']) s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: id, cardIds: [] });
+      s = applyActionOrThrow(s, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p2' });
+      expect(projectStateForPlayer(s, 'p1').self!.knowledge).toEqual([
+        expect.objectContaining({ kind: 'SPY_PEEK', targetId: 'p2', houseCard: C1 }),
+      ]);
+      expect(projectStateForPlayer(s, 'p2').self!.knowledge).toEqual([]);
+    }
+
+    // 2. Mystic — immediate on SELECT_TARGET (House + Ninja card)
+    {
+      let s = createScriptedNightState({
+        phase: 'NIGHT_MYSTIC',
+        players: [
+          { id: 'p1', house: L1, hand: ['mystic-2'] },
+          { id: 'p2', house: C1, hand: ['thief-5'] },
+          { id: 'p3', house: L2, hand: [] },
+          { id: 'p4', house: C2, hand: [] },
+        ],
+      });
+      s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: 'p1', cardIds: ['mystic-2'] });
+      for (const id of ['p2', 'p3', 'p4']) s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: id, cardIds: [] });
+      s = applyActionOrThrow(s, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p2' });
+      expect(projectStateForPlayer(s, 'p1').self!.knowledge).toEqual([
+        expect.objectContaining({
+          kind: 'MYSTIC_PEEK',
+          targetId: 'p2',
+          houseCard: C1,
+          ninjaCard: expect.objectContaining({ id: 'thief-5' }),
+        }),
+      ]);
+      expect(projectStateForPlayer(s, 'p3').self!.knowledge).toEqual([]);
+    }
+
+    // 3. Shinobi — immediate on SELECT_TARGET (BEFORE deciding Kill/Spare!) and updated after decide
+    {
+      let s = createScriptedNightState({
+        phase: 'NIGHT_SHINOBI',
+        players: [
+          { id: 'p1', house: L1, hand: ['shinobi-1'] },
+          { id: 'p2', house: C1, hand: [] },
+          { id: 'p3', house: L2, hand: [] },
+          { id: 'p4', house: C2, hand: [] },
+        ],
+      });
+      s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: 'p1', cardIds: ['shinobi-1'] });
+      for (const id of ['p2', 'p3', 'p4']) s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: id, cardIds: [] });
+      s = applyActionOrThrow(s, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p2' });
+      expect(projectStateForPlayer(s, 'p1').self!.knowledge).toEqual([
+        expect.objectContaining({ kind: 'SHINOBI_PEEK', targetId: 'p2', houseCard: C1, killed: null }),
+      ]);
+      s = applyActionOrThrow(s, { type: 'SHINOBI_DECIDE', playerId: 'p1', kill: false });
+      expect(projectStateForPlayer(s, 'p1').self!.knowledge).toEqual([
+        expect.objectContaining({ kind: 'SHINOBI_PEEK', targetId: 'p2', houseCard: C1, killed: false }),
+      ]);
+      expect(projectStateForPlayer(s, 'p2').self!.knowledge).toEqual([]);
+    }
+
+    // 4. Troublemaker — immediate on SELECT_TARGET (BEFORE deciding Expose/Hide!) and updated after decide
+    {
+      let s = createScriptedNightState({
+        phase: 'NIGHT_TRICKSTER',
+        players: [
+          { id: 'p1', house: L1, hand: ['troublemaker-3'] },
+          { id: 'p2', house: C1, hand: [] },
+          { id: 'p3', house: L2, hand: [] },
+          { id: 'p4', house: C2, hand: [] },
+        ],
+      });
+      s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: 'p1', cardIds: ['troublemaker-3'] });
+      for (const id of ['p2', 'p3', 'p4']) s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: id, cardIds: [] });
+      s = applyActionOrThrow(s, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p2' });
+      expect(projectStateForPlayer(s, 'p1').self!.knowledge).toEqual([
+        expect.objectContaining({ kind: 'TROUBLEMAKER_PEEK', targetId: 'p2', houseCard: C1, revealed: null }),
+      ]);
+      s = applyActionOrThrow(s, { type: 'TROUBLEMAKER_DECIDE', playerId: 'p1', reveal: false });
+      expect(projectStateForPlayer(s, 'p1').self!.knowledge).toEqual([
+        expect.objectContaining({ kind: 'TROUBLEMAKER_PEEK', targetId: 'p2', houseCard: C1, revealed: false }),
+      ]);
+    }
+
+    // 5. Shapeshifter — immediate on SELECT_TWO_TARGETS (BEFORE Swap/Keep!) and updated after decide
+    {
+      let s = createScriptedNightState({
+        phase: 'NIGHT_TRICKSTER',
+        players: [
+          { id: 'p1', house: L1, hand: ['shapeshifter-1'] },
+          { id: 'p2', house: C1, hand: [] },
+          { id: 'p3', house: L2, hand: [] },
+          { id: 'p4', house: C2, hand: [] },
+        ],
+      });
+      s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: 'p1', cardIds: ['shapeshifter-1'] });
+      for (const id of ['p2', 'p3', 'p4']) s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: id, cardIds: [] });
+      s = applyActionOrThrow(s, { type: 'SELECT_TWO_TARGETS', playerId: 'p1', targetAId: 'p2', targetBId: 'p3' });
+      expect(projectStateForPlayer(s, 'p1').self!.knowledge).toEqual([
+        expect.objectContaining({
+          kind: 'SHAPESHIFTER_RESULT',
+          targetAId: 'p2',
+          targetBId: 'p3',
+          houseA: C1,
+          houseB: L2,
+          swapped: null,
+        }),
+      ]);
+      s = applyActionOrThrow(s, { type: 'SHAPESHIFTER_DECIDE', playerId: 'p1', swap: true });
+      expect(projectStateForPlayer(s, 'p1').self!.knowledge).toEqual([
+        expect.objectContaining({
+          kind: 'SHAPESHIFTER_RESULT',
+          targetAId: 'p2',
+          targetBId: 'p3',
+          swapped: true,
+        }),
+      ]);
+      expect(projectStateForPlayer(s, 'p2').self!.knowledge).toEqual([]);
+    }
+
+    // 6. Spirit Merchant (House & Token) — immediate on SPIRIT_MERCHANT_PEEK (before swap decision)
+    {
+      let s = createScriptedNightState({
+        phase: 'NIGHT_TRICKSTER',
+        players: [
+          { id: 'p1', house: L1, hand: ['spirit_merchant-4'], tokenValues: [2] },
+          { id: 'p2', house: C1, hand: [], tokenValues: [4] },
+          { id: 'p3', house: L2, hand: [] },
+          { id: 'p4', house: C2, hand: [] },
+        ],
+      });
+      s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: 'p1', cardIds: ['spirit_merchant-4'] });
+      for (const id of ['p2', 'p3', 'p4']) s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: id, cardIds: [] });
+      s = applyActionOrThrow(s, { type: 'SPIRIT_MERCHANT_PEEK', playerId: 'p1', targetId: 'p2', peekType: 'TOKEN', tokenIndex: 0 });
+      expect(projectStateForPlayer(s, 'p1').self!.knowledge).toEqual([
+        expect.objectContaining({ kind: 'SPIRIT_MERCHANT_TOKEN', targetId: 'p2', tokenIndex: 0, tokenValue: 4 }),
+      ]);
+      expect(projectStateForPlayer(s, 'p2').self!.knowledge).toEqual([]);
+    }
+
+    // 7. Grave Digger — immediate on GRAVE_DIGGER_PICK
+    {
+      let s = createScriptedNightState({
+        phase: 'NIGHT_TRICKSTER',
+        players: [
+          { id: 'p1', house: L1, hand: ['grave_digger-2'] },
+          { id: 'p2', house: C1, hand: [] },
+          { id: 'p3', house: L2, hand: [] },
+          { id: 'p4', house: C2, hand: [] },
+        ],
+        discardIds: ['spy-3', 'mystic-4'],
+      });
+      s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: 'p1', cardIds: ['grave_digger-2'] });
+      for (const id of ['p2', 'p3', 'p4']) s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: id, cardIds: [] });
+      const offered = projectStateForPlayer(s, 'p1').prompt;
+      expect(offered?.kind).toBe('GRAVE_DIGGER_PICK');
+      const cardId = offered?.kind === 'GRAVE_DIGGER_PICK' ? offered.offeredCards[0]!.id : '';
+      s = applyActionOrThrow(s, { type: 'GRAVE_DIGGER_PICK', playerId: 'p1', cardId, playImmediately: false });
+      expect(projectStateForPlayer(s, 'p1').self!.knowledge).toEqual([
+        expect.objectContaining({
+          kind: 'GRAVE_DIGGER_PICK',
+          pickedCard: expect.objectContaining({ id: cardId }),
+          playedImmediately: false,
+        }),
+      ]);
+      expect(projectStateForPlayer(s, 'p2').self!.knowledge).toEqual([]);
+    }
+  });
+
+  it('marks earlier House intel as seenBeforeSwap when Shapeshifter later targets that seat (identical whether swapped or kept, zero leak)', () => {
+    for (const didSwap of [true, false]) {
+      let s = createScriptedNightState({
+        phase: 'NIGHT_SPY',
+        players: [
+          { id: 'p1', house: L1, hand: ['spy-1', 'spy-2'] },
+          { id: 'p2', house: C1, hand: ['shapeshifter-1'] },
+          { id: 'p3', house: L2, hand: [] },
+          { id: 'p4', house: C2, hand: [] },
+        ],
+      });
+      // p1 spies p3 and p4 in Spy phase
+      s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: 'p1', cardIds: ['spy-1', 'spy-2'] });
+      for (const id of ['p2', 'p3', 'p4']) s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: id, cardIds: [] });
+      s = applyActionOrThrow(s, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p3' });
+      s = applyActionOrThrow(s, { type: 'SELECT_TARGET', playerId: 'p1', targetId: 'p4' });
+
+      // Neither peek is stale yet
+      expect(projectStateForPlayer(s, 'p1').self!.knowledge.every((k) => !('seenBeforeSwap' in k && k.seenBeforeSwap))).toBe(true);
+
+      // Advance to NIGHT_TRICKSTER DECLARE (skip Mystic)
+      s = applyActionOrThrow(s, { type: 'ADVANCE_TIMEOUT' }); // SPY PHASE_END -> MYSTIC ANNOUNCE
+      s = applyActionOrThrow(s, { type: 'ADVANCE_TIMEOUT' }); // -> MYSTIC DECLARE
+      for (const id of ['p1', 'p2', 'p3', 'p4']) s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: id, cardIds: [] });
+      s = applyActionOrThrow(s, { type: 'ADVANCE_TIMEOUT' }); // MYSTIC PHASE_END -> TRICKSTER ANNOUNCE
+      s = applyActionOrThrow(s, { type: 'ADVANCE_TIMEOUT' }); // -> TRICKSTER DECLARE
+
+      // p2 plays Shapeshifter on p3 and p2 (NOT p4)
+      s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: 'p2', cardIds: ['shapeshifter-1'] });
+      for (const id of ['p1', 'p3', 'p4']) s = applyActionOrThrow(s, { type: 'DECLARE_PHASE_CARDS', playerId: id, cardIds: [] });
+      s = applyActionOrThrow(s, { type: 'SELECT_TWO_TARGETS', playerId: 'p2', targetAId: 'p3', targetBId: 'p2' });
+      s = applyActionOrThrow(s, { type: 'SHAPESHIFTER_DECIDE', playerId: 'p2', swap: didSwap });
+
+      const p1Intel = projectStateForPlayer(s, 'p1').self!.knowledge;
+      const p3Peek = p1Intel.find((k) => k.kind === 'SPY_PEEK' && k.targetId === 'p3');
+      const p4Peek = p1Intel.find((k) => k.kind === 'SPY_PEEK' && k.targetId === 'p4');
+      // p3 was targeted by Shapeshifter -> marked seenBeforeSwap=true whether didSwap is true or false!
+      expect(p3Peek && 'seenBeforeSwap' in p3Peek ? p3Peek.seenBeforeSwap : false).toBe(true);
+      // p4 was NOT targeted -> still fresh!
+      expect(p4Peek && 'seenBeforeSwap' in p4Peek ? p4Peek.seenBeforeSwap : false).toBeFalsy();
+      // Shapeshifter p2's own entry is NOT marked stale
+      const p2Intel = projectStateForPlayer(s, 'p2').self!.knowledge;
+      expect(p2Intel).toHaveLength(1);
+      expect(p2Intel[0]!.kind === 'SHAPESHIFTER_RESULT' ? p2Intel[0]!.seenBeforeSwapA : true).toBeFalsy();
+    }
+  });
 });

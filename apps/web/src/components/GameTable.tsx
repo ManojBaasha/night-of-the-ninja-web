@@ -1,7 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import type { GameAction, NinjaCard, PlayerGameView } from '@notn/shared';
 import { soundManager } from '../lib/audio.js';
+import { classifyToastEvent, type ToastNotice } from '../lib/log-format.js';
+import {
+  buildSeatNotes,
+  type SeatGuess,
+  type SeatNotesSummary,
+} from '../lib/seat-notes.js';
 import {
   CATEGORY_STYLES,
   formatHouse,
@@ -14,8 +20,14 @@ import { CardExplainModal } from './CardExplainModal.js';
 import { NinjaCardFrame } from './CardFrame.js';
 import { CenterPrompt } from './CenterPrompt.js';
 import { CountdownRing } from './CountdownRing.js';
+import { EventToast } from './EventToast.js';
 import { IntelDrawer } from './IntelDrawer.js';
 import { CategoryIcon, HouseIcon, ShurikenTokenIcon } from './PhaseIcon.js';
+import {
+  DesktopRecentEventsColumn,
+  MobileLatestEventStrip,
+} from './RecentEventsPanel.js';
+import { SeatNotesModal } from './SeatNotesModal.js';
 import { SeatTable } from './SeatTable.js';
 import { TableBackground } from './TableBackground.js';
 
@@ -89,6 +101,64 @@ export function GameTable({
   const [explainCard, setExplainCard] = useState<NinjaCard | null>(initialExplainCard);
   const [selectedTargets, setSelectedTargets] = useState<string[]>([]);
   const [ownHouseHidden, setOwnHouseHidden] = useState(false);
+  // Private client-only per-seat guesses (never transmitted to server; cleared every round)
+  const [seatGuesses, setSeatGuesses] = useState<Record<string, SeatGuess>>({});
+  const [activeNotesPlayerId, setActiveNotesPlayerId] = useState<string | null>(null);
+  const [activeToast, setActiveToast] = useState<ToastNotice | null>(null);
+
+  // Clear private seat guesses automatically whenever a new round starts (or game ends)
+  const prevRoundRef = useRef(view.roundNumber);
+  useEffect(() => {
+    if (view.roundNumber !== prevRoundRef.current) {
+      prevRoundRef.current = view.roundNumber;
+      setSeatGuesses({});
+    }
+  }, [view.roundNumber]);
+
+  // Trigger short toasts for newly arrived Kills, House flips, and Honor gained
+  const seenLogIdsRef = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (seenLogIdsRef.current === null) {
+      seenLogIdsRef.current = new Set(view.log.map((e) => e.id));
+      return;
+    }
+    let latestToast: ToastNotice | null = null;
+    for (const entry of view.log) {
+      if (!seenLogIdsRef.current.has(entry.id)) {
+        seenLogIdsRef.current.add(entry.id);
+        const notice = classifyToastEvent(entry);
+        if (notice) latestToast = notice;
+      }
+    }
+    if (latestToast) {
+      setActiveToast(latestToast);
+      const tid = window.setTimeout(() => {
+        setActiveToast((cur) => (cur?.id === latestToast!.id ? null : cur));
+      }, 3_400);
+      return () => window.clearTimeout(tid);
+    }
+    return undefined;
+  }, [view.log]);
+
+  const notesByPlayerId = useMemo<Record<string, SeatNotesSummary>>(() => {
+    const out: Record<string, SeatNotesSummary> = {};
+    for (const p of view.players) {
+      out[p.id] = buildSeatNotes(p, view, seatGuesses[p.id] ?? null);
+    }
+    return out;
+  }, [view, seatGuesses]);
+
+  const handleSetGuess = (targetPlayerId: string, guess: SeatGuess | null) => {
+    setSeatGuesses((prev) => {
+      const next = { ...prev };
+      if (guess === null) {
+        delete next[targetPlayerId];
+      } else {
+        next[targetPlayerId] = guess;
+      }
+      return next;
+    });
+  };
 
   // Audio reactive cues (fixed cues on state transitions; zero timing leaks)
   const prevPhaseRef = useRef(view.phase);
@@ -307,29 +377,47 @@ export function GameTable({
         </div>
       )}
 
-      {/* Main Responsive Table */}
-      <SeatTable
-        players={view.players}
-        selfId={playerId}
-        hostId={view.hostId}
-        activeActorId={activeActorId}
-        highlightedTargetIds={highlightedTargetIds}
-        selectableTargetIds={selectableTargetIds}
-        selectedTargetIds={selectedTargets}
-        onSelectSeat={handleSeatClick}
-        centerContent={
-          <CenterPrompt
-            view={view}
-            playerId={playerId}
-            secondsLeft={secondsLeft}
-            isMyTurn={myTurn}
-            selectedTargets={selectedTargets}
-            onToggleTarget={handleSeatClick}
-            onAction={onAction}
-            onExplainCard={setExplainCard}
-            onReturnHome={onReturnHome}
-          />
-        }
+      {/* Floating Event Toast (Kills, House flips, Honor gained) */}
+      <EventToast toast={activeToast} />
+
+      {/* Main Responsive Table + Slim Desktop Recent Events Column */}
+      <div className="relative z-10 flex min-h-0 flex-1 overflow-hidden">
+        <SeatTable
+          players={view.players}
+          selfId={playerId}
+          hostId={view.hostId}
+          activeActorId={activeActorId}
+          highlightedTargetIds={highlightedTargetIds}
+          selectableTargetIds={selectableTargetIds}
+          selectedTargetIds={selectedTargets}
+          notesByPlayerId={notesByPlayerId}
+          onSelectSeat={handleSeatClick}
+          onOpenSeatNotes={(pid) => setActiveNotesPlayerId(pid)}
+          centerContent={
+            <CenterPrompt
+              view={view}
+              playerId={playerId}
+              secondsLeft={secondsLeft}
+              isMyTurn={myTurn}
+              selectedTargets={selectedTargets}
+              onToggleTarget={handleSeatClick}
+              onAction={onAction}
+              onExplainCard={setExplainCard}
+              onReturnHome={onReturnHome}
+            />
+          }
+        />
+
+        <DesktopRecentEventsColumn
+          log={view.log}
+          onOpenFullLog={() => setIntelOpen(true)}
+        />
+      </div>
+
+      {/* Phone One-Line Latest Event Strip above Hand Tray */}
+      <MobileLatestEventStrip
+        log={view.log}
+        onOpenFullLog={() => setIntelOpen(true)}
       />
 
       {/* Sticky Bottom Hand Tray */}
@@ -415,10 +503,26 @@ export function GameTable({
       <IntelDrawer
         open={intelOpen}
         onClose={() => setIntelOpen(false)}
+        roundNumber={view.roundNumber}
         players={view.players}
         knowledge={self?.knowledge ?? []}
         shapeshifterActed={self?.shapeshifterActedThisRound ?? false}
         log={view.log}
+      />
+
+      <SeatNotesModal
+        player={
+          activeNotesPlayerId
+            ? (view.players.find((p) => p.id === activeNotesPlayerId) ?? null)
+            : null
+        }
+        notes={
+          activeNotesPlayerId
+            ? (notesByPlayerId[activeNotesPlayerId] ?? null)
+            : null
+        }
+        onSetGuess={handleSetGuess}
+        onClose={() => setActiveNotesPlayerId(null)}
       />
 
       <CardExplainModal card={explainCard} onClose={() => setExplainCard(null)} />

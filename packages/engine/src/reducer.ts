@@ -76,6 +76,7 @@ function startNewRound(state: GameState, nowMs: number): void {
     pendingReaction: null,
     playedCards: [],
     shapeshifterActed: false,
+    shapeshifterTargetSeq: {},
   };
 
   appendLog(state, nowMs, `Round ${nextRoundNum} begins. House cards dealt.`);
@@ -168,6 +169,7 @@ function cloneGameState(prev: GameState): GameState {
           ? { ...prev.round.pendingReaction }
           : null,
         playedCards: prev.round.playedCards.map((rec) => ({ ...rec })),
+        shapeshifterTargetSeq: { ...prev.round.shapeshifterTargetSeq },
       }
     : null;
 
@@ -178,7 +180,7 @@ function cloneGameState(prev: GameState): GameState {
       ...p,
       hand: [...p.hand],
       tokens: [...p.tokens],
-      knowledge: [...p.knowledge],
+      knowledge: p.knowledge.map((k) => ({ ...k })),
     })),
     round,
     tokenBag: [...prev.tokenBag],

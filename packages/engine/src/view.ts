@@ -2,6 +2,7 @@ import type {
   ActivePromptView,
   NightPhase,
   PlayerGameView,
+  PlayerKnowledgeEntry,
   PublicLogEntry,
   PublicPlayerView,
   SelfPlayerView,
@@ -207,6 +208,44 @@ function buildPromptView(
   return null;
 }
 
+function parseKnowledgeSeq(id: string): number {
+  const num = Number.parseInt(id.replace('intel-', ''), 10);
+  return Number.isFinite(num) ? num : 0;
+}
+
+function projectKnowledgeEntry(
+  entry: PlayerKnowledgeEntry,
+  shapeshifterTargetSeq: Readonly<Record<string, number>>,
+): PlayerKnowledgeEntry {
+  const seq = parseKnowledgeSeq(entry.id);
+  const wasLaterTargeted = (targetId: string): boolean => {
+    const ssSeq = shapeshifterTargetSeq[targetId];
+    return ssSeq !== undefined && seq < ssSeq;
+  };
+
+  switch (entry.kind) {
+    case 'SPY_PEEK':
+    case 'MYSTIC_PEEK':
+    case 'TROUBLEMAKER_PEEK':
+    case 'SPIRIT_MERCHANT_HOUSE':
+    case 'SHINOBI_PEEK': {
+      const stale = wasLaterTargeted(entry.targetId);
+      return stale ? { ...entry, seenBeforeSwap: true } : { ...entry };
+    }
+    case 'SHAPESHIFTER_RESULT': {
+      const staleA = wasLaterTargeted(entry.targetAId);
+      const staleB = wasLaterTargeted(entry.targetBId);
+      return {
+        ...entry,
+        ...(staleA ? { seenBeforeSwapA: true } : {}),
+        ...(staleB ? { seenBeforeSwapB: true } : {}),
+      };
+    }
+    default:
+      return { ...entry };
+  }
+}
+
 /**
  * Strictly projects the authoritative server GameState down to ONLY the data
  * `viewerId` (or `null` for a spectator) is legally allowed to see.
@@ -302,7 +341,9 @@ export function projectStateForPlayer(
         hand: me.hand.map((c) => ({ ...c })),
         tokens: me.tokens.map((t) => t.value),
         totalHonor: playerHonorTotal(me),
-        knowledge: me.knowledge.map((k) => ({ ...k })),
+        knowledge: me.knowledge.map((k) =>
+          projectKnowledgeEntry(k, round?.shapeshifterTargetSeq ?? {}),
+        ),
         draftPack: canSeeDraftPack
           ? (round.draftPacks[me.id]?.map((c) => ({ ...c })) ?? null)
           : null,

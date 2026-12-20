@@ -488,6 +488,12 @@ export function handleSelectTarget(
     }
 
     case 'TROUBLEMAKER': {
+      addKnowledge(state, actor, {
+        kind: 'TROUBLEMAKER_PEEK',
+        targetId: target.id,
+        houseCard: target.houseCard!,
+        revealed: null,
+      });
       round.pendingAction = {
         kind: 'DECIDE_REVEAL',
         actorId: actor.id,
@@ -541,6 +547,12 @@ export function handleSelectTarget(
     }
 
     case 'SHINOBI': {
+      addKnowledge(state, actor, {
+        kind: 'SHINOBI_PEEK',
+        targetId: target.id,
+        houseCard: target.houseCard!,
+        killed: null,
+      });
       round.pendingAction = {
         kind: 'SHINOBI_DECIDE_KILL',
         actorId: actor.id,
@@ -596,6 +608,14 @@ export function handleSelectTwoTargets(
   }
 
   const actor = getPlayer(state, playerId)!;
+  addKnowledge(state, actor, {
+    kind: 'SHAPESHIFTER_RESULT',
+    targetAId,
+    targetBId,
+    houseA: targetA.houseCard!,
+    houseB: targetB.houseCard!,
+    swapped: null,
+  });
   round.pendingAction = {
     kind: 'DECIDE_SWAP',
     actorId: playerId,
@@ -658,14 +678,31 @@ export function handleShapeshifterDecide(
 
   round.shapeshifterActed = true;
 
-  addKnowledge(state, actor, {
-    kind: 'SHAPESHIFTER_RESULT',
-    targetAId: targetA.id,
-    targetBId: targetB.id,
-    houseA: pending.houseA,
-    houseB: pending.houseB,
-    swapped: swap,
-  });
+  // Update the pending SHAPESHIFTER_RESULT entry recorded on target selection (or append if absent)
+  let ssEntry = [...actor.knowledge]
+    .reverse()
+    .find(
+      (k) =>
+        k.kind === 'SHAPESHIFTER_RESULT' &&
+        k.targetAId === targetA.id &&
+        k.targetBId === targetB.id &&
+        k.swapped === null,
+    );
+  if (ssEntry && ssEntry.kind === 'SHAPESHIFTER_RESULT') {
+    ssEntry.swapped = swap;
+  } else {
+    ssEntry = addKnowledge(state, actor, {
+      kind: 'SHAPESHIFTER_RESULT',
+      targetAId: targetA.id,
+      targetBId: targetB.id,
+      houseA: pending.houseA,
+      houseB: pending.houseB,
+      swapped: swap,
+    });
+  }
+  const ssSeq = Number.parseInt(ssEntry.id.replace('intel-', ''), 10) || state.nextSeq;
+  round.shapeshifterTargetSeq[targetA.id] = ssSeq;
+  round.shapeshifterTargetSeq[targetB.id] = ssSeq;
 
   // Public log intentionally hides whether they actually swapped
   appendLog(
@@ -793,12 +830,24 @@ export function handleTroublemakerDecide(
   const actor = getPlayer(state, playerId)!;
   const target = getPlayer(state, pending.targetId)!;
 
-  addKnowledge(state, actor, {
-    kind: 'TROUBLEMAKER_PEEK',
-    targetId: target.id,
-    houseCard: pending.houseCard,
-    revealed: reveal,
-  });
+  const tmEntry = [...actor.knowledge]
+    .reverse()
+    .find(
+      (k) =>
+        k.kind === 'TROUBLEMAKER_PEEK' &&
+        k.targetId === target.id &&
+        k.revealed === null,
+    );
+  if (tmEntry && tmEntry.kind === 'TROUBLEMAKER_PEEK') {
+    tmEntry.revealed = reveal;
+  } else {
+    addKnowledge(state, actor, {
+      kind: 'TROUBLEMAKER_PEEK',
+      targetId: target.id,
+      houseCard: pending.houseCard,
+      revealed: reveal,
+    });
+  }
 
   if (reveal) {
     target.houseRevealed = true;
@@ -1077,12 +1126,24 @@ export function handleShinobiDecide(
   const actor = getPlayer(state, playerId)!;
   const target = getPlayer(state, pending.targetId)!;
 
-  addKnowledge(state, actor, {
-    kind: 'SHINOBI_PEEK',
-    targetId: target.id,
-    houseCard: pending.houseCard,
-    killed: kill,
-  });
+  const shEntry = [...actor.knowledge]
+    .reverse()
+    .find(
+      (k) =>
+        k.kind === 'SHINOBI_PEEK' &&
+        k.targetId === target.id &&
+        k.killed === null,
+    );
+  if (shEntry && shEntry.kind === 'SHINOBI_PEEK') {
+    shEntry.killed = kill;
+  } else {
+    addKnowledge(state, actor, {
+      kind: 'SHINOBI_PEEK',
+      targetId: target.id,
+      houseCard: pending.houseCard,
+      killed: kill,
+    });
+  }
 
   if (!kill) {
     appendLog(state, nowMs, `${actor.name} (Shinobi) chose to spare ${target.name}.`);

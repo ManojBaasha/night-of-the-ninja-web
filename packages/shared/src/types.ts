@@ -147,6 +147,8 @@ export type PlayerKnowledgeEntry =
       kind: 'SPY_PEEK';
       targetId: string;
       houseCard: HouseCard;
+      /** True if a Shapeshifter targeted this seat AFTER this House peek */
+      seenBeforeSwap?: boolean;
     }
   | {
       id: string;
@@ -155,6 +157,7 @@ export type PlayerKnowledgeEntry =
       targetId: string;
       houseCard: HouseCard;
       ninjaCard: NinjaCard | null;
+      seenBeforeSwap?: boolean;
     }
   | {
       id: string;
@@ -164,7 +167,10 @@ export type PlayerKnowledgeEntry =
       targetBId: string;
       houseA: HouseCard;
       houseB: HouseCard;
-      swapped: boolean;
+      /** Null while actor is still deciding swap vs keep */
+      swapped: boolean | null;
+      seenBeforeSwapA?: boolean;
+      seenBeforeSwapB?: boolean;
     }
   | {
       id: string;
@@ -179,7 +185,9 @@ export type PlayerKnowledgeEntry =
       kind: 'TROUBLEMAKER_PEEK';
       targetId: string;
       houseCard: HouseCard;
-      revealed: boolean;
+      /** Null while actor is still deciding whether to expose publicly */
+      revealed: boolean | null;
+      seenBeforeSwap?: boolean;
     }
   | {
       id: string;
@@ -187,6 +195,7 @@ export type PlayerKnowledgeEntry =
       kind: 'SPIRIT_MERCHANT_HOUSE';
       targetId: string;
       houseCard: HouseCard;
+      seenBeforeSwap?: boolean;
     }
   | {
       id: string;
@@ -202,7 +211,9 @@ export type PlayerKnowledgeEntry =
       kind: 'SHINOBI_PEEK';
       targetId: string;
       houseCard: HouseCard;
-      killed: boolean;
+      /** Null while actor is still deciding Kill vs Spare */
+      killed: boolean | null;
+      seenBeforeSwap?: boolean;
     };
 
 export type LogVisibility = 'PUBLIC' | { only: string[] };

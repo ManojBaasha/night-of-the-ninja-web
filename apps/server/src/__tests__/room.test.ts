@@ -443,6 +443,22 @@ function assertWirePayloadHasNoLeaks(
     );
   }
 
+  // Never leak another player's private seat intel (knowledge) or private guess tags over the wire
+  if (rawPayload.includes('"seatGuesses"') || rawPayload.includes('"guessTag"')) {
+    throw new Error(`Wire payload contained private guess tags to viewer=${String(viewerId)}`);
+  }
+  for (const other of state.players) {
+    if (other.id !== viewerId) {
+      for (const k of other.knowledge) {
+        if (rawPayload.includes(`"${k.id}"`)) {
+          throw new Error(
+            `Wire payload leaked ${other.id}'s private intel ${k.id} to viewer=${String(viewerId)}`,
+          );
+        }
+      }
+    }
+  }
+
   // Never leak unrevealed opponent Houses or pre-GameOver token values
   for (const pub of view.players) {
     const p = state.players.find((sp) => sp.id === pub.id);

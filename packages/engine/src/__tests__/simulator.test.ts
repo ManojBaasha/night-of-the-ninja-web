@@ -7,9 +7,11 @@ import {
 import { createStartedGame, pickRandomBotActionFromViews } from './test-helpers.js';
 
 function assertActiveInvariants(state: GameState): void {
-  // Conservation of Honor tokens (35 primary + 5 extra = 40 total)
+  // Conservation of Honor tokens (35 primary + 5 initial spare + 5-token reserve batches as needed)
   const heldTokens = state.players.reduce((sum, p) => sum + p.tokens.length, 0);
-  expect(state.tokenBag.length + state.reserveTokenBag.length + heldTokens).toBe(40);
+  const totalTokens = state.tokenBag.length + state.reserveTokenBag.length + heldTokens;
+  expect(totalTokens).toBeGreaterThanOrEqual(40);
+  expect((totalTokens - 40) % 5).toBe(0);
 
   // Conservation of 33 Ninja cards during active round
   const round = state.round;
@@ -128,5 +130,39 @@ describe('Random-Bot Game Simulator (1,000 Games)', () => {
     const runA = runOnce();
     const runB = runOnce();
     expect(runA).toEqual(runB);
+  });
+
+  it('11-player simulator at max winningHonorScore (30): replenishes reserve batches [2,2,3,3,4] and never runs dry', () => {
+    let sawReserveReplenish = false;
+
+    for (let g = 0; g < 10; g++) {
+      let state = createStartedGame(11, 420_000 + g, { winningHonorScore: 30 });
+      let botSeed = 880_000 + g * 13;
+      let steps = 0;
+
+      while (state.phase !== 'GAME_OVER') {
+        if (steps >= 10_000) {
+          throw new Error(`Deadlock in 11p 30-Honor game #${g} at phase=${state.phase}`);
+        }
+        const { action, nextSeed } = pickRandomBotActionFromViews(state, botSeed, 0.05);
+        botSeed = nextSeed;
+        state = applyActionOrThrow(state, action, 1_000 + steps * 50);
+        steps++;
+
+        if (state.phase !== 'GAME_OVER' && steps % 50 === 0) {
+          assertActiveInvariants(state);
+          const held = state.players.reduce((s, p) => s + p.tokens.length, 0);
+          if (held > 40) sawReserveReplenish = true;
+        }
+      }
+
+      assertTerminalScrubAndStandings(state);
+      const maxScore = Math.max(...state.players.map(playerHonorTotal));
+      expect(maxScore).toBeGreaterThanOrEqual(30);
+      const totalHeld = state.players.reduce((s, p) => s + p.tokens.length, 0);
+      if (totalHeld > 40) sawReserveReplenish = true;
+    }
+
+    expect(sawReserveReplenish).toBe(true);
   });
 });

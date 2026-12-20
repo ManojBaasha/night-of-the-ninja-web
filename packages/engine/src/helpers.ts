@@ -1,6 +1,7 @@
 import type {
   GamePhase,
   HonorToken,
+  HonorTokenValue,
   HouseCard,
   LogVisibility,
   NightPhase,
@@ -8,6 +9,7 @@ import type {
   NinjaCardCategory,
   PlayerKnowledgeEntry,
 } from '@notn/shared';
+import { shuffle } from './rng.js';
 import type { GameState, PlayerState } from './state.js';
 
 export const NIGHT_PHASE_ORDER: readonly NightPhase[] = [
@@ -130,20 +132,36 @@ export function addKnowledge(
   state: GameState,
   player: PlayerState,
   entry: DistributiveOmit<PlayerKnowledgeEntry, 'id' | 'round'>,
-): void {
+): PlayerKnowledgeEntry {
   const id = `intel-${state.nextSeq++}`;
   const round = state.round?.number ?? 0;
-  player.knowledge.push({ ...entry, id, round } as PlayerKnowledgeEntry);
+  const full = { ...entry, id, round } as PlayerKnowledgeEntry;
+  player.knowledge.push(full);
+  return full;
 }
 
-export function drawHonorToken(state: GameState): HonorToken | null {
+const RESERVE_BATCH_VALUES: readonly HonorTokenValue[] = [2, 2, 3, 3, 4];
+
+/**
+ * Draws 1 Honor token from the primary 35-token bag, then the 5-token reserve bag.
+ * If both bags are ever exhausted (e.g. an 11-player game with a high winning Honor target
+ * up to 30), deterministically mints and shuffles a fresh [2, 2, 3, 3, 4] reserve batch
+ * so the bag never runs dry.
+ */
+export function drawHonorToken(state: GameState): HonorToken {
   if (state.tokenBag.length > 0) {
-    return state.tokenBag.shift() ?? null;
+    return state.tokenBag.shift()!;
   }
-  if (state.reserveTokenBag.length > 0) {
-    return state.reserveTokenBag.shift() ?? null;
+  if (state.reserveTokenBag.length === 0) {
+    const freshBatch: HonorToken[] = RESERVE_BATCH_VALUES.map((value) => ({
+      id: `extra-tok-${state.nextSeq++}`,
+      value,
+    }));
+    const shuffled = shuffle(freshBatch, state.rngSeed);
+    state.rngSeed = shuffled.nextSeed;
+    state.reserveTokenBag.push(...shuffled.items);
   }
-  return null;
+  return state.reserveTokenBag.shift()!;
 }
 
 export function playerHonorTotal(player: PlayerState): number {

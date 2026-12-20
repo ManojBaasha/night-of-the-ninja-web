@@ -148,6 +148,8 @@ export interface RoundState {
   playedCards: PlayedCardRecord[];
   /** Tracks if Shapeshifter acted this round (for private intel staleness warning) */
   shapeshifterActed: boolean;
+  /** Latest state.nextSeq at which a Shapeshifter targeted each playerId (public info; marks earlier House peeks as seenBeforeSwap) */
+  shapeshifterTargetSeq: Record<string, number>;
 }
 
 export interface GameState {

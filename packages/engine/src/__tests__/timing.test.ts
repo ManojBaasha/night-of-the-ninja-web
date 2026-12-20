@@ -307,4 +307,25 @@ describe('No-Tell Timing and Fixed Phase Beats', () => {
     expect(lobby.round!.nightStep).toBe('DECLARE');
     expect(lobby.deadline).toBeNull();
   });
+
+  it('emits empty-phase log entries at the exact same declaration barrier as played-card phases (no-tell timing)', () => {
+    let emptyState = createScriptedNightState({
+      phase: 'NIGHT_SPY',
+      players: [
+        { id: 'p1', house: L1, hand: [] },
+        { id: 'p2', house: C1, hand: [] },
+        { id: 'p3', house: L2, hand: [] },
+        { id: 'p4', house: C2, hand: [] },
+      ],
+    });
+    // Before last player locks in, NO empty-phase entry exists
+    for (const pid of ['p1', 'p2', 'p3']) {
+      emptyState = applyActionOrThrow(emptyState, { type: 'DECLARE_PHASE_CARDS', playerId: pid, cardIds: [] });
+      expect(emptyState.log.some((e) => e.text.includes('No Spy cards'))).toBe(false);
+    }
+    // Only when ALL living players have locked in does the entry appear
+    emptyState = applyActionOrThrow(emptyState, { type: 'DECLARE_PHASE_CARDS', playerId: 'p4', cardIds: [] });
+    expect(emptyState.log.some((e) => e.text === 'No Spy cards were revealed.')).toBe(true);
+    expect(emptyState.round!.nightStep).toBe('PHASE_END');
+  });
 });

@@ -109,6 +109,7 @@ export function createScriptedNightState(opts: {
     pendingReaction: null,
     playedCards: [],
     shapeshifterActed: false,
+    shapeshifterTargetSeq: {},
   };
 
   return state;

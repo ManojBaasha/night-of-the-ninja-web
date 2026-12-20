@@ -96,9 +96,13 @@ for (const vp of VIEWPORTS) {
           if (vp.isMobile) {
             await expect(page.getByTestId('phone-seat-grid')).toBeVisible();
             await expect(page.getByTestId('desktop-seat-ring')).toBeHidden();
+            await expect(page.getByTestId('mobile-latest-event')).toBeVisible();
+            await expect(page.getByTestId('desktop-recent-events')).toBeHidden();
           } else {
             await expect(page.getByTestId('desktop-seat-ring')).toBeVisible();
             await expect(page.getByTestId('phone-seat-grid')).toBeHidden();
+            await expect(page.getByTestId('desktop-recent-events')).toBeVisible();
+            await expect(page.getByTestId('mobile-latest-event')).toBeHidden();
           }
           await expect(page.getByTestId('bottom-hand-tray')).toBeVisible();
         }
@@ -131,16 +135,18 @@ for (const vp of VIEWPORTS) {
           await expect(seatContainer.getByTestId('standee-dead').first()).toBeVisible();
         }
 
-        // Verify 4, 7, and 11 player desktop seats stay inside viewport and never overlap the centre panel
+        // Verify 4, 7, and 11 player desktop seats stay inside seat-table-container (never overlapping recent events column or centre panel)
         if (
           !vp.isMobile &&
           (screen.id === 'table-4p' || screen.id === 'draft' || screen.id === 'table-11p')
         ) {
+          const tableBox = await page.getByTestId('seat-table-container').boundingBox();
           const centerBox = await page.getByTestId('table-center-panel').boundingBox();
+          expect(tableBox).not.toBeNull();
           expect(centerBox).not.toBeNull();
           const seats = page
             .getByTestId('desktop-seat-ring')
-            .locator('[data-testid^="desktop-seat-"]');
+            .locator(':scope > div > [data-testid^="desktop-seat-"]');
           const seatCount = await seats.count();
           const expectedCount =
             screen.id === 'table-4p' ? 4 : screen.id === 'draft' ? 7 : 11;
@@ -149,9 +155,22 @@ for (const vp of VIEWPORTS) {
           for (let i = 0; i < seatCount; i++) {
             const box = await seats.nth(i).boundingBox();
             expect(box).not.toBeNull();
-            expect(box!.x).toBeGreaterThanOrEqual(-2);
-            expect(box!.x + box!.width).toBeLessThanOrEqual(vp.width + 2);
+            expect(box!.x).toBeGreaterThanOrEqual(tableBox!.x - 2);
+            expect(box!.x + box!.width).toBeLessThanOrEqual(
+              tableBox!.x + tableBox!.width + 2,
+            );
             expect(rectsOverlap(box!, centerBox!, 4)).toBe(false);
+          }
+        }
+
+        // Verify seat notes render ONLY when present, show private intel + swap marker, and support private guess tags
+        if (screen.id === 'night-declare') {
+          if (!vp.isMobile) {
+            await expect(page.getByTestId('desktop-seat-notes-1')).toBeVisible();
+            await expect(page.getByTestId('desktop-seat-notes-1')).toContainText('Crane #1');
+            await expect(page.getByTestId('desktop-seat-notes-4')).toContainText('before swap');
+            // Seat without private intel or guess takes zero notes space
+            await expect(page.getByTestId('desktop-seat-notes-3')).toHaveCount(0);
           }
         }
 
@@ -174,6 +193,22 @@ for (const vp of VIEWPORTS) {
           path: join(SCREENSHOT_DIR, `${screen.id}-${vp.width}w.png`),
           fullPage: false,
         });
+
+        // Interactive check on night-declare: open seat notes modal, set a private guess tag, and verify it shows
+        if (screen.id === 'night-declare') {
+          const btnId = vp.isMobile
+            ? 'mobile-seat-notes-btn-3'
+            : 'desktop-seat-notes-btn-3';
+          await page.getByTestId(btnId).click();
+          await expect(page.getByTestId('seat-notes-modal')).toBeVisible();
+          await page.getByTestId('seat-notes-modal').getByRole('button', { name: 'Lotus?' }).click();
+          await page.getByTestId('seat-notes-modal').getByRole('button', { name: 'Close' }).click();
+          if (vp.isMobile) {
+            await expect(page.getByTestId('mobile-seat-3')).toContainText('Lotus?');
+          } else {
+            await expect(page.getByTestId('desktop-seat-notes-3')).toContainText('Lotus?');
+          }
+        }
 
         // Verify Guidebook chapter nav stays pinned/in-view while the rules content scrolls
         if (screen.id === 'guidebook') {
