@@ -655,7 +655,8 @@ export async function expectResultsDelta(phone: Phone, before: { games: number; 
     .map((row) => row.replace(/\s+/g, " ").replace(" (you)", "").trim());
   const own = standingTextFor(rows, phone.username);
   expect(own, `${phone.label} standing row`).toBeTruthy();
-  const award = /Final Honor \+([\d +]+)/.exec(own!)?.[1].trim();
+  // Do not let `[\d +]+` eat the trailing points total (`+3 9 points` → `3 9`).
+  const award = /Final Honor \+(\d+(?: \+ \d+)*)/.exec(own!)?.[1];
   if (award) await expect(region.getByText(`Final-round Honor: +${award}`, { exact: true })).toBeVisible();
   else await expect(region.getByText("No Honor from the final round.", { exact: true })).toBeVisible();
   return { awarded: Boolean(award) };
