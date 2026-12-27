@@ -1,6 +1,6 @@
 # Implementation handoff
 
-Current state is milestone 6 in closeout. Gates 1–5 remain on `main`; M6 product (stats, history, leaderboard, results awards/delta) merged via [#4](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/4) as `89bda28`. Closeout continues on [#5](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/5) (`cursor/milestone-6-gate-closeout-5b44`): B1+B2 rematch verified, B3–B6 specs landed, release report started. Hosted Auth hardening and physical F13 remain pending. No further production deploy without an explicit request.
+Current state is milestone 6 in closeout. M6 product merged via [#4](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/4) (`89bda28`); night played/passed reveal via [#6](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/6) (`75a8cf1`, live on https://moonlit.jonam.dev). Closeout continues on [#5](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/5): B1–B4 browser matrix passed, B5/B6 re-running after a false “No tests found” attempt, sim Gate 6 re-run passed. Hosted Auth hardening and physical F13 remain pending.
 
 | Milestone | Deliverable | Entry condition |
 |---|---|---|
@@ -372,10 +372,11 @@ Merged PR #2 into `main` as `084e385` (America/Los_Angeles evening). PR #1 close
 Product work merged to `main` via [#4](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/4) (`89bda28`). Closeout on [#5](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/5).
 
 - **Results / stats** — `final_recap` on completed matches; results UI shows final-round outcome, Honor awards and personal stats delta; profile nine stats, history (10), leaderboard.
-- **Playthroughs** — Shared `tests/e2e/play/helpers.ts`. B1+B2 rematch suite passed on chrome channel 157.0.8103.50 (B1: 4 rounds / 157 s; B2: 5 rounds / 168 s; stale B1 commands → 409; history+leaderboard checked). B3–B6 specs added; execution in progress.
+- **Playthroughs** — Shared `tests/e2e/play/helpers.ts`. B1+B2 rematch suite passed on chrome channel 157.0.8103.50 (B1: 4 rounds / 157 s; B2: 5 rounds / 168 s; stale B1 commands → 409; history+leaderboard checked). B3 passed (5 seats / 5 rounds / 240 s, host succession). B4 passed (7 seats / 4 rounds / 207 s, mid-resolve offline). B5/B6 first shell “PASS” was invalid (`No tests found` after workspace left the closeout branch); real re-run started 2026-12-26 PT.
 - **F12** — `tests/integration/f12.test.ts` dual 11-seat isolation with host transfer; local re-run exit 0.
-- **Docs** — `docs/release-report.md` started. How-to-play PDF at `/opt/cursor/artifacts/night-of-the-ninja-how-to-play.pdf` (artifact only).
-- **Blocked** — Hosted Auth `disable_signup` and hosted private Realtime need Supabase CLI verification code or Management API token. Physical F13 pending devices.
+- **Sims** — Gate 6 `pnpm test:sim` exit 0 (17 passed / 370 s → 8,000 matches).
+- **Docs** — `docs/release-report.md` updated for B3/B4/sim. How-to-play PDF at `/opt/cursor/artifacts/night-of-the-ninja-how-to-play.pdf` (artifact only).
+- **Blocked** — Hosted Auth `disable_signup` and hosted private Realtime need Supabase CLI verification code or Management API token. Physical F13 pending devices. `pnpm test:e2e` blocked once by port 3000 held by play webServer.
 
 #### Actual checks (closeout so far)
 
@@ -383,8 +384,11 @@ Product work merged to `main` via [#4](https://github.com/ManojBaasha/night-of-t
 |---|---|
 | `pnpm lint`, `pnpm typecheck`, `pnpm test` | Exit 0 (176 unit) |
 | `pnpm test:play --grep "B1\|B2"` | Exit 0. 2 passed in 5.8 m |
+| `pnpm test:play --grep B3` | Exit 0. 1 passed in 4.4 m (evidence `b3-bfac2e59`) |
+| `pnpm test:play --grep B4` | Exit 0. 1 passed in 4.0 m (evidence `b4-45862c18`) |
+| `pnpm test:sim` | Exit 0. 17 passed / 370 s (8,000 matches) |
 | `pnpm exec vitest … f12.test.ts stats.test.ts` | Exit 0. 2 passed |
-| B3–B6 | Specs on branch; full runs pending |
+| B5–B6 | Re-running on closeout branch |
 | Hosted Auth hardening | Blocked on CLI login |
 | F13 | Pending physical devices |
 

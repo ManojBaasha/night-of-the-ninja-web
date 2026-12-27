@@ -33,10 +33,12 @@ Fill exit codes and counts as the closeout run finishes. Do not mark unrun cases
 | `pnpm test` | Exit 0. 176 passed |
 | `pnpm test:integration` | Includes F12 dual 11-seat isolation (closeout re-run pending) |
 | `pnpm build` | Exit 0 (local `NEXT_PUBLIC_*` for play) |
-| `pnpm test:sim` | 8,000-match campaign (Gate 4 baseline; Gate 6 re-run pending) |
-| `pnpm test:e2e` | Gates 1–3 browser suite (closeout re-run pending) |
+| `pnpm test:sim` | Exit 0. 17 passed in 370 s (8×1,000 seeds = 8,000 matches; Gate 6 re-run 2026-12-19 PT) |
+| `pnpm test:e2e` | Failed once: port 3000 held by play webServer. Re-run pending with free port / `reuseExistingServer` |
 | `pnpm test:play --grep "B1\|B2"` | Exit 0. 2 passed in 5.8 m |
-| `pnpm test:play` full B1–B6 | pending B3–B6 |
+| `pnpm test:play --grep B3` | Exit 0. 1 passed in 4.4 m (2026-12-19 9:07 PM PT) |
+| `pnpm test:play --grep B4` | Exit 0. 1 passed in 4.0 m (2026-12-19 9:11 PM PT) |
+| `pnpm test:play --grep B5` / `B6` | First attempt invalid: workspace on `main` lacked specs (“No tests found”). Real re-run started 2026-12-26 PT on closeout branch |
 | `DISPLAY=:1 pnpm test:play:headed --grep B1` | pending if display available |
 
 ## Browser matrix
@@ -45,10 +47,10 @@ Fill exit codes and counts as the closeout run finishes. Do not mark unrun cases
 |---|---|---:|---:|---|---|---|---:|---|---|
 | B1 | chrome 157.0.8103.50 channel | 4 | 4 | 157 s | 4/4 phones | Yes, 1 winner | 4 | mixed invites | **pass** (`89bda28` / evidence `b1-c4a6b07b`) |
 | B2 | chrome 157.0.8103.50 channel | 4 | 5 | 168 s | 4/4 phones | Yes, 1 winner | 4 | rematch, stale 409×16, history+leaderboard | **pass** (evidence `b2-c4a6b07b`) |
-| B3 | — | 5 | — | — | — | — | — | reload + host succession | unrun |
-| B4 | — | 7 | — | — | — | — | — | mid-choice offline | unrun |
-| B5 | — | 8 | — | — | — | — | — | dual-tab race | unrun |
-| B6 | — | 11 | — | — | — | — | — | full table + reject 12th | unrun |
+| B3 | chrome 157.0.8103.50 channel | 5 | 5 | 240 s | 5/5 phones | Yes, 1 winner | 5 | Ronin + reload + host succession (~60s) → seat-2 | **pass** (evidence `b3-bfac2e59`) |
+| B4 | chrome 157.0.8103.50 channel | 7 | 4 | 207 s | 7/7 phones | Yes, 2 winners | 7 | mid-resolve offline 20s, 1 accepted cmd after reconnect | **pass** (evidence `b4-45862c18`) |
+| B5 | — | 8 | — | — | — | — | — | dual-tab race | rerunning |
+| B6 | — | 11 | — | — | — | — | — | full table + reject 12th | rerunning |
 
 Sanitized evidence JSON lives under ignored `tmp/play-evidence/`.
 
@@ -56,7 +58,7 @@ Sanitized evidence JSON lives under ignored `tmp/play-evidence/`.
 
 | Seat counts | Completed matches | Outcome |
 |---|---:|---|
-| 4–11 (full campaign) | 8,000 at Gate 4 | Re-run status pending in closeout |
+| 4–11 (full campaign) | 8,000 | **pass** Gate 6 re-run exit 0 (17 suites / 370 s on closeout VM, 2026-12-19 ~9:03–9:10 PM PT) |
 
 ## F12 isolation
 
