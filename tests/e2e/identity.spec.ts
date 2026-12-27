@@ -59,7 +59,22 @@ test("Gate 1 validates identity endpoints and rejects cross-origin writes", asyn
   expect(initial.status()).toBe(200);
   expect(initial.headers()["cache-control"]).toBe("private, no-store");
   const profile = await initial.json();
-  expect(profile).toEqual({ id: expect.any(String), username: ada, avatarId: 1 });
+  expect(profile).toEqual({
+    id: expect.any(String),
+    username: ada,
+    avatarId: 1,
+    stats: {
+      games: 0,
+      wins: 0,
+      winRate: 0,
+      rounds: 0,
+      survived: 0,
+      eliminations: 0,
+      meanPoints: 0,
+      currentWinStreak: 0,
+      bestWinStreak: 0,
+    },
+  });
 
   for (const [path, method, body] of [
     ["/api/auth/register", "POST", account],
