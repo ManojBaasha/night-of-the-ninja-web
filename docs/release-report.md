@@ -39,7 +39,7 @@ Fill exit codes and counts as the closeout run finishes. Do not mark unrun cases
 | `pnpm test:play --grep B3` | Exit 0. 1 passed in 4.4 m (2026-12-19 9:07 PM PT) |
 | `pnpm test:play --grep B4` | Exit 0. 1 passed in 4.0 m (2026-12-19 9:11 PM PT) |
 | `pnpm test:play --grep B5` | Exit 0. 1 passed in 4.7 m (2026-12-26 ~9:02 PM PT) |
-| `pnpm test:play --grep B6` | Fail 1–3 driver. Fail 4: honor regex ate points (`+3 9`). Fixed. Re-run pending |
+| `pnpm test:play --grep B6` | Exit 0. 1 passed in 8.8 m (2026-12-26 ~10:29 PM PT, evidence `b6-930f026b`) |
 | `DISPLAY=:1 pnpm test:play:headed --grep B1` | pending if display available |
 
 ## Browser matrix
@@ -51,7 +51,7 @@ Fill exit codes and counts as the closeout run finishes. Do not mark unrun cases
 | B3 | chrome 157.0.8103.50 channel | 5 | 5 | 240 s | 5/5 phones | Yes, 1 winner | 5 | Ronin + reload + host succession (~60s) → seat-2 | **pass** (evidence `b3-bfac2e59`) |
 | B4 | chrome 157.0.8103.50 channel | 7 | 4 | 207 s | 7/7 phones | Yes, 2 winners | 7 | mid-resolve offline 20s, 1 accepted cmd after reconnect | **pass** (evidence `b4-45862c18`) |
 | B5 | chrome 157.0.8103.50 channel | 8 | 5 | 225 s | 8/8 phones | Yes, 1 winner | 8 | dual-tab race → 409 `CHOICE_LOCKED` | **pass** (evidence `b5-07c482e8`) |
-| B6 | chrome 157.0.8103.50 channel | 11 | results reached | ~5–8 m | results UI | — | — | fail4: Final Honor regex captured points | **fail** then fix; re-run pending |
+| B6 | chrome 157.0.8103.50 channel | 11 | 5 | 392 s | 11/11 phones | Yes, 1 winner | 11 | ROOM_FULL 12th; sync draft ±8 ms; dense 5+5 | **pass** (evidence `b6-930f026b`) |
 
 Sanitized evidence JSON lives under ignored `tmp/play-evidence/`.
 

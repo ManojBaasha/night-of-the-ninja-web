@@ -1,6 +1,6 @@
 # Implementation handoff
 
-Current state is milestone 6 in closeout. M6 product merged via [#4](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/4) (`89bda28`); night played/passed reveal via [#6](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/6) (`75a8cf1`, live on https://moonlit.jonam.dev). Closeout continues on [#5](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/5): B1–B4 browser matrix passed, B5/B6 re-running after a false “No tests found” attempt, sim Gate 6 re-run passed. Hosted Auth hardening and physical F13 remain pending.
+Current state is milestone 6 in closeout. M6 product merged via [#4](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/4) (`89bda28`); night played/passed reveal via [#6](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/6) (`75a8cf1`, live on https://moonlit.jonam.dev). Closeout on [#5](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/5): **B1–B6 browser matrix passed**, Gate 6 sim re-run passed. Hosted Auth hardening and physical F13 remain pending; `pnpm test:e2e` re-run in progress.
 
 | Milestone | Deliverable | Entry condition |
 |---|---|---|
@@ -372,7 +372,7 @@ Merged PR #2 into `main` as `084e385` (America/Los_Angeles evening). PR #1 close
 Product work merged to `main` via [#4](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/4) (`89bda28`). Closeout on [#5](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/5).
 
 - **Results / stats** — `final_recap` on completed matches; results UI shows final-round outcome, Honor awards and personal stats delta; profile nine stats, history (10), leaderboard.
-- **Playthroughs** — Shared `tests/e2e/play/helpers.ts`. B1+B2 rematch suite passed on chrome channel 157.0.8103.50 (B1: 4 rounds / 157 s; B2: 5 rounds / 168 s; stale B1 commands → 409; history+leaderboard checked). B3 passed (5 seats / 5 rounds / 240 s, host succession). B4 passed (7 seats / 4 rounds / 207 s, mid-resolve offline). B5 passed (8 seats / 5 rounds / 225 s, dual-tab `CHOICE_LOCKED`). B6 first real run failed (seat-6 Shinobi resolve `innerText` timeout); play helper hardened against detached tray headings; B6 re-run pending.
+- **Playthroughs** — Shared `tests/e2e/play/helpers.ts`. B1+B2 rematch suite passed on chrome channel 157.0.8103.50 (B1: 4 rounds / 157 s; B2: 5 rounds / 168 s; stale B1 commands → 409; history+leaderboard checked). B3 passed (5 seats / 5 rounds / 240 s, host succession). B4 passed (7 seats / 4 rounds / 207 s, mid-resolve offline). B5 passed (8 seats / 5 rounds / 225 s, dual-tab `CHOICE_LOCKED`). B6 passed (11 seats / 5 rounds / 392 s, ROOM_FULL 12th, sync draft ±8 ms) after driver fixes for tray reads, `_1`/`_10` standing match, off-screen rows, and Final Honor parsing.
 - **F12** — `tests/integration/f12.test.ts` dual 11-seat isolation with host transfer; local re-run exit 0.
 - **Sims** — Gate 6 `pnpm test:sim` exit 0 (17 passed / 370 s → 8,000 matches).
 - **Docs** — `docs/release-report.md` updated for B3/B4/sim. How-to-play PDF at `/opt/cursor/artifacts/night-of-the-ninja-how-to-play.pdf` (artifact only).
@@ -389,7 +389,7 @@ Product work merged to `main` via [#4](https://github.com/ManojBaasha/night-of-t
 | `pnpm test:sim` | Exit 0. 17 passed / 370 s (8,000 matches) |
 | `pnpm exec vitest … f12.test.ts stats.test.ts` | Exit 0. 2 passed |
 | `pnpm test:play --grep B5` | Exit 0. 1 passed in 4.7 m (evidence `b5-07c482e8`) |
-| `pnpm test:play --grep B6` | Failed 4× (tray; `_1`/`_10`; off-screen row; honor regex). Fixes landed; re-run pending |
+| `pnpm test:play --grep B6` | Exit 0. 1 passed in 8.8 m (evidence `b6-930f026b`) |
 | Hosted Auth hardening | Blocked on CLI login |
 | F13 | Pending physical devices |
 
