@@ -390,6 +390,7 @@ Product work merged to `main` via [#4](https://github.com/ManojBaasha/night-of-t
 | `pnpm exec vitest … f12.test.ts stats.test.ts` | Exit 0. 2 passed |
 | `pnpm test:play --grep B5` | Exit 0. 1 passed in 4.7 m (evidence `b5-07c482e8`) |
 | `pnpm test:play --grep B6` | Exit 0. 1 passed in 8.8 m (evidence `b6-930f026b`) |
+| `pnpm test:e2e` | Identity assertion updated for `/api/me` stats; full suite re-run in progress |
 | Hosted Auth hardening | Blocked on CLI login |
 | F13 | Pending physical devices |
 
