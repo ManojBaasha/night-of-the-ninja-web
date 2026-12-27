@@ -389,7 +389,7 @@ Product work merged to `main` via [#4](https://github.com/ManojBaasha/night-of-t
 | `pnpm test:sim` | Exit 0. 17 passed / 370 s (8,000 matches) |
 | `pnpm exec vitest … f12.test.ts stats.test.ts` | Exit 0. 2 passed |
 | `pnpm test:play --grep B5` | Exit 0. 1 passed in 4.7 m (evidence `b5-07c482e8`) |
-| `pnpm test:play --grep B6` | Failed once (Shinobi tray timeout); helper fix; re-run pending |
+| `pnpm test:play --grep B6` | Failed twice (tray timeout; then `_1`/`_10` standing substring). Fixes landed; re-run pending |
 | Hosted Auth hardening | Blocked on CLI login |
 | F13 | Pending physical devices |
 

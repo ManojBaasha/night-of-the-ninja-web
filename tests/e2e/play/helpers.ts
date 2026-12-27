@@ -649,7 +649,9 @@ export async function expectResultsDelta(phone: Phone, before: { games: number; 
     Wins: `${before.wins} → ${after.wins}`,
     "Win rate": `${percent(before.wins, before.games)} → ${percent(after.wins, after.games)}`,
   });
-  const own = await standings.getByRole("listitem").filter({ hasText: phone.username }).innerText();
+  // Exact username match — `_1` must not steal `_10` / `_11` rows.
+  const own = await standings.getByRole("listitem")
+    .filter({ has: phone.page.getByRole("strong", { name: phone.username, exact: true }) }).innerText();
   const award = /Final Honor \+([\d +]+)/.exec(own)?.[1].trim();
   if (award) await expect(region.getByText(`Final-round Honor: +${award}`, { exact: true })).toBeVisible();
   else await expect(region.getByText("No Honor from the final round.", { exact: true })).toBeVisible();
@@ -664,6 +666,16 @@ export async function readScreens(phones: Phone[]): Promise<Screen[]> {
     const rows = await page.getByRole("list", { name: "Final standings" }).getByRole("listitem").allInnerTexts();
     return { winners, rows: rows.map((row) => row.replace(/\s+/g, " ").replace(" (you)", "").trim()) };
   }));
+}
+
+// Usernames are `CASE_run_N`. Prefer a trailing boundary so `_1` does not match `_10`.
+export function standingTextFor(rows: string[], username: string) {
+  return rows.find((text) => {
+    const at = text.indexOf(username);
+    if (at < 0) return false;
+    const after = text[at + username.length];
+    return after === undefined || /\s/.test(after);
+  });
 }
 
 // A plain array, so results from separate reads compare by rows alone.
@@ -699,7 +711,8 @@ export async function verifyMatch(
     const row = results.find(({ username }) => username === phone.username)!;
     expect(phone.lastHonor, `${phone.label} private total`).toBeLessThanOrEqual(row.points);
     totals.push({ seat: phone.label, lastPrivate: phone.lastHonor!, final: row.points });
-    const own = screens[0].rows.find((text) => text.includes(phone.username))!;
+    const own = standingTextFor(screens[0].rows, phone.username);
+    expect(own, `${phone.label} standing row`).toBeTruthy();
     expect(own).toContain(`${row.points} point`);
   }
 

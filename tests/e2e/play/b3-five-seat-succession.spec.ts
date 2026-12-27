@@ -3,8 +3,8 @@ import { test, expect } from "@playwright/test";
 import {
   caseSummary, chipLabelOf, chipLabels, closePhones, expectRecordedOnce, goOffline, goOnline, hide, inspect,
   matchFields, observerConnection, openPhone, plannedOutage, playControl, playToResults, readInstruction, readRound,
-  readScreens, readyAndStart, recordFailure, roomHost, runLimit, seatAssignments, seatRoom, startedMatch, textOf,
-  userIdOf, verifyMatch, watchDraftSnapshots, writeEvidence, type Observer, type Phone, type SeatHooks,
+  readScreens, readyAndStart, recordFailure, roomHost, runLimit, seatAssignments, seatRoom, startedMatch, standingTextFor,
+  textOf, userIdOf, verifyMatch, watchDraftSnapshots, writeEvidence, type Observer, type Phone, type SeatHooks,
 } from "./helpers";
 
 // B3: five phones, so the deal includes the Ronin. One seat reloads after a
@@ -151,7 +151,7 @@ test("B3 five phones with the Ronin reload after a pick and finish after host su
     for (const phone of phones) {
       const assigned = seats.find(({ username }) => username === phone.username)!;
       expect(assigned.seat_no, `${phone.label} seat`).toBe(phone.seatNo);
-      expect(screens[0].rows.find((row) => row.includes(phone.username))).toContain(`Seat ${phone.seatNo}`);
+      expect(standingTextFor(screens[0].rows, phone.username)).toContain(`Seat ${phone.seatNo}`);
       await expect(phone.page.getByRole("button", { name: "Open rematch lobby" })).toHaveCount(phone === successor ? 1 : 0);
     }
     await expect(host.page.getByText("Waiting for the host to open the rematch lobby.", { exact: true })).toBeVisible();
