@@ -649,10 +649,13 @@ export async function expectResultsDelta(phone: Phone, before: { games: number; 
     Wins: `${before.wins} → ${after.wins}`,
     "Win rate": `${percent(before.wins, before.games)} → ${percent(after.wins, after.games)}`,
   });
-  // Exact username match — `_1` must not steal `_10` / `_11` rows.
-  const own = await standings.getByRole("listitem")
-    .filter({ has: phone.page.getByRole("strong", { name: phone.username, exact: true }) }).innerText();
-  const award = /Final Honor \+([\d +]+)/.exec(own)?.[1].trim();
+  // Prefer allInnerTexts: 11 dense standings often sit off-screen on 320 px phones,
+  // and visibility-gated innerText would time out. Boundary match avoids `_1` ⊂ `_10`.
+  const rows = (await standings.getByRole("listitem").allInnerTexts())
+    .map((row) => row.replace(/\s+/g, " ").replace(" (you)", "").trim());
+  const own = standingTextFor(rows, phone.username);
+  expect(own, `${phone.label} standing row`).toBeTruthy();
+  const award = /Final Honor \+([\d +]+)/.exec(own!)?.[1].trim();
   if (award) await expect(region.getByText(`Final-round Honor: +${award}`, { exact: true })).toBeVisible();
   else await expect(region.getByText("No Honor from the final round.", { exact: true })).toBeVisible();
   return { awarded: Boolean(award) };
