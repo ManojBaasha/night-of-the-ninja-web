@@ -227,13 +227,18 @@ export async function inspect(phone: Phone) {
   } catch {
     return null;
   }
-  const heading = await tray.locator(".self-heading strong").innerText();
-  phone.seatNo = Number(/seat (\d+)/.exec(heading)?.[1]);
-  phone.lastHonor = await readHonor(page);
-  const round = await readRound(page);
-  if (!phone.houses.has(round)) {
-    const house = await tray.locator(".private-details p", { hasText: /^Your House:/ }).innerText();
-    phone.houses.set(round, house.replace(/^Your House:\s*/, "").trim());
+  try {
+    const heading = await tray.locator(".self-heading strong").evaluate((node) => (node.textContent ?? "").trim());
+    phone.seatNo = Number(/seat (\d+)/.exec(heading)?.[1]);
+    phone.lastHonor = await readHonor(page);
+    const round = await readRound(page);
+    if (!phone.houses.has(round)) {
+      const house = await tray.locator(".private-details p", { hasText: /^Your House:/ })
+        .evaluate((node) => (node.textContent ?? "").trim());
+      phone.houses.set(round, house.replace(/^Your House:\s*/, "").trim());
+    }
+  } catch {
+    return null;
   }
   return tray;
 }
@@ -263,88 +268,137 @@ export async function send(phone: Phone, button: Locator, action: string, pause 
   }
 }
 
+// Choice headings can detach when eleven phones advance the shared step.
+// Prefer textContent over visibility-gated innerText, and bail to retry.
+async function choiceHeading(group: Locator) {
+  try {
+    return await group.locator("h3").evaluate((node) => (node.textContent ?? "").trim(), undefined, { timeout: 3_000 });
+  } catch {
+    return null;
+  }
+}
+
+function isTransientUiError(error: unknown) {
+  const text = brief(error);
+  return /Timeout|not attached|detached|Target closed|Execution context was destroyed/i.test(text);
+}
+
 // Returns true when the seat submitted something.
 export async function act(phone: Phone, hooks: SeatHooks = {}): Promise<boolean> {
   const page = phone.page;
-  const proceed = page.getByRole("button", { name: "Continue", exact: true });
-  if (await proceed.isVisible() && await proceed.isEnabled()) {
-    await inspect(phone);
-    await hide(phone);
-    await send(phone, proceed, "CONTINUE");
-    bump(phone, "CONTINUE");
-    return true;
-  }
-  if (!(await page.locator(".self-tray").isVisible())) return false;
-  const tray = await inspect(phone);
-  if (!tray) return false;
-  const groups = tray.getByRole("group");
-  if (await groups.count() === 0) {
-    await hide(phone);
-    return false;
-  }
+  try {
+    const proceed = page.getByRole("button", { name: "Continue", exact: true });
+    if (await proceed.isVisible() && await proceed.isEnabled()) {
+      await inspect(phone);
+      await hide(phone);
+      await send(phone, proceed, "CONTINUE");
+      bump(phone, "CONTINUE");
+      return true;
+    }
+    if (!(await page.locator(".self-tray").isVisible())) return false;
+    const tray = await inspect(phone);
+    if (!tray) return false;
+    const groups = tray.getByRole("group");
+    if (await groups.count() === 0) {
+      await hide(phone);
+      return false;
+    }
 
-  const round = await readRound(page);
-  const record = phone.drafts.get(round) ?? {};
-  phone.drafts.set(round, record);
-  const chosen: string[] = [];
-  const groupLabel = await groups.first().locator("h3").innerText();
-  const confirm = tray.getByRole("button", { name: /^Confirm/ });
-  for (let pass = 0; pass < 6; pass++) {
-    if (pass > 0 && await confirm.isEnabled()) break;
-    const total = await groups.count();
-    for (let index = 0; index < total; index++) {
-      const group = groups.nth(index);
-      const label = await group.locator("h3").innerText();
-      const states = await optionStates(group);
-      const buttons = group.getByRole("button");
-      const open = states.map((state, i) => ({ ...state, i })).filter((state) => !state.disabled && !state.pressed);
-      if (label.endsWith("(choose one)") && !states.some((state) => state.pressed) && open.length) {
-        const pick = open[Math.floor(phone.random() * open.length)];
-        await buttons.nth(pick.i).click();
-        chosen.push(`${label}:${pick.label}`);
-      } else if (label.endsWith("(choose two)")) {
-        let pressed = states.filter((state) => state.pressed).length;
-        const pool = [...open];
-        while (pressed < 2 && pool.length) {
-          const [pick] = pool.splice(Math.floor(phone.random() * pool.length), 1);
-          await buttons.nth(pick.i).click();
-          chosen.push(`${label}:${pick.label}`);
-          pressed++;
+    const round = await readRound(page);
+    const record = phone.drafts.get(round) ?? {};
+    phone.drafts.set(round, record);
+    const chosen: string[] = [];
+    const groupLabel = await choiceHeading(groups.first());
+    if (!groupLabel) {
+      await hide(phone);
+      return false;
+    }
+    const confirm = tray.getByRole("button", { name: /^Confirm/ });
+    for (let pass = 0; pass < 6; pass++) {
+      if (pass > 0 && await confirm.isEnabled().catch(() => false)) break;
+      const total = await groups.count();
+      for (let index = 0; index < total; index++) {
+        const group = groups.nth(index);
+        const label = await choiceHeading(group);
+        if (!label) {
+          await hide(phone);
+          return false;
         }
-      } else if (label.endsWith("(choose any)") && pass === 0) {
-        for (const option of open) {
-          if (phone.random() < 0.6) {
-            await buttons.nth(option.i).click();
-            chosen.push(`${label}:${option.label}`);
+        const states = await optionStates(group);
+        const buttons = group.getByRole("button");
+        const open = states.map((state, i) => ({ ...state, i })).filter((state) => !state.disabled && !state.pressed);
+        if (label.endsWith("(choose one)") && !states.some((state) => state.pressed) && open.length) {
+          const pick = open[Math.floor(phone.random() * open.length)];
+          if (!(await tap(buttons.nth(pick.i)))) {
+            await hide(phone);
+            return false;
+          }
+          chosen.push(`${label}:${pick.label}`);
+        } else if (label.endsWith("(choose two)")) {
+          let pressed = states.filter((state) => state.pressed).length;
+          const pool = [...open];
+          while (pressed < 2 && pool.length) {
+            const [pick] = pool.splice(Math.floor(phone.random() * pool.length), 1);
+            if (!(await tap(buttons.nth(pick.i)))) {
+              await hide(phone);
+              return false;
+            }
+            chosen.push(`${label}:${pick.label}`);
+            pressed++;
+          }
+        } else if (label.endsWith("(choose any)") && pass === 0) {
+          for (const option of open) {
+            if (phone.random() < 0.6) {
+              if (!(await tap(buttons.nth(option.i)))) {
+                await hide(phone);
+                return false;
+              }
+              chosen.push(`${label}:${option.label}`);
+            }
           }
         }
       }
     }
-  }
-  await expect(confirm).toBeEnabled();
-
-  const options = (await optionStates(groups.first())).map((state) => state.label);
-  if (groupLabel.startsWith("Card to keep")) {
-    const kept = chosen[0].slice(chosen[0].indexOf(":") + 1);
-    if (options.length === 3) {
-      record.pick1 = options;
-      record.kept1 = kept;
-    } else {
-      expect(options).toHaveLength(2);
-      record.pick2 = options;
-      record.kept2 = kept;
-      record.handAtPick2 = await tray.getByRole("list", { name: "Your hand" }).locator("strong").allInnerTexts();
+    try {
+      await expect(confirm).toBeEnabled({ timeout: 5_000 });
+    } catch {
+      await hide(phone);
+      return false;
     }
+
+    const options = (await optionStates(groups.first())).map((state) => state.label);
+    if (groupLabel.startsWith("Card to keep")) {
+      const kept = chosen[0]?.slice(chosen[0].indexOf(":") + 1);
+      if (!kept) {
+        await hide(phone);
+        return false;
+      }
+      if (options.length === 3) {
+        record.pick1 = options;
+        record.kept1 = kept;
+      } else {
+        expect(options).toHaveLength(2);
+        record.pick2 = options;
+        record.kept2 = kept;
+        record.handAtPick2 = await tray.getByRole("list", { name: "Your hand" }).locator("strong").allInnerTexts();
+      }
+    }
+    const kind = groupLabel.replace(/ \(choose \w+\)$/, "");
+    bump(phone, kind);
+    if (kind === "Cards to play") bump(phone, chosen.length ? "declare:play" : "declare:pass");
+    if (kind === "Reaction") bump(phone, chosen.some((entry) => entry.endsWith(":Pass")) ? "react:pass" : "react:card");
+    if (kind === "Exchange") bump(phone, chosen.some((entry) => entry.endsWith("No exchange")) ? "trade:none" : "trade:swap");
+    const handled = await hooks.submit?.(phone, { kind, round, options, chosen, confirm, tray });
+    if (!handled) await send(phone, confirm, kind);
+    await hide(phone);
+    return true;
+  } catch (error) {
+    if (isTransientUiError(error)) {
+      await hide(phone).catch(() => undefined);
+      return false;
+    }
+    throw error;
   }
-  const kind = groupLabel.replace(/ \(choose \w+\)$/, "");
-  bump(phone, kind);
-  if (kind === "Cards to play") bump(phone, chosen.length ? "declare:play" : "declare:pass");
-  if (kind === "Reaction") bump(phone, chosen.some((entry) => entry.endsWith(":Pass")) ? "react:pass" : "react:card");
-  if (kind === "Exchange") bump(phone, chosen.some((entry) => entry.endsWith("No exchange")) ? "trade:none" : "trade:swap");
-  const handled = await hooks.submit?.(phone, { kind, round, options, chosen, confirm, tray });
-  if (!handled) await send(phone, confirm, kind);
-  await hide(phone);
-  return true;
 }
 
 export function playControl(): PlayControl {

@@ -38,7 +38,8 @@ Fill exit codes and counts as the closeout run finishes. Do not mark unrun cases
 | `pnpm test:play --grep "B1\|B2"` | Exit 0. 2 passed in 5.8 m |
 | `pnpm test:play --grep B3` | Exit 0. 1 passed in 4.4 m (2026-12-19 9:07 PM PT) |
 | `pnpm test:play --grep B4` | Exit 0. 1 passed in 4.0 m (2026-12-19 9:11 PM PT) |
-| `pnpm test:play --grep B5` / `B6` | First attempt invalid: workspace on `main` lacked specs (“No tests found”). Real re-run started 2026-12-26 PT on closeout branch |
+| `pnpm test:play --grep B5` | Exit 0. 1 passed in 4.7 m (2026-12-26 ~9:02 PM PT) |
+| `pnpm test:play --grep B6` | First real run **failed** (seat-6 Shinobi resolve `innerText` timeout under 11 phones). Driver hardened; re-run pending |
 | `DISPLAY=:1 pnpm test:play:headed --grep B1` | pending if display available |
 
 ## Browser matrix
@@ -49,8 +50,8 @@ Fill exit codes and counts as the closeout run finishes. Do not mark unrun cases
 | B2 | chrome 157.0.8103.50 channel | 4 | 5 | 168 s | 4/4 phones | Yes, 1 winner | 4 | rematch, stale 409×16, history+leaderboard | **pass** (evidence `b2-c4a6b07b`) |
 | B3 | chrome 157.0.8103.50 channel | 5 | 5 | 240 s | 5/5 phones | Yes, 1 winner | 5 | Ronin + reload + host succession (~60s) → seat-2 | **pass** (evidence `b3-bfac2e59`) |
 | B4 | chrome 157.0.8103.50 channel | 7 | 4 | 207 s | 7/7 phones | Yes, 2 winners | 7 | mid-resolve offline 20s, 1 accepted cmd after reconnect | **pass** (evidence `b4-45862c18`) |
-| B5 | — | 8 | — | — | — | — | — | dual-tab race | rerunning |
-| B6 | — | 11 | — | — | — | — | — | full table + reject 12th | rerunning |
+| B5 | chrome 157.0.8103.50 channel | 8 | 5 | 225 s | 8/8 phones | Yes, 1 winner | 8 | dual-tab race → 409 `CHOICE_LOCKED` | **pass** (evidence `b5-07c482e8`) |
+| B6 | chrome 157.0.8103.50 channel | 11 | 1 (incomplete) | — | — | — | — | first fail: seat-6 Shinobi resolve UI timeout | **fail** then fix; re-run pending (evidence `b6-b24f3e8d`) |
 
 Sanitized evidence JSON lives under ignored `tmp/play-evidence/`.
 

@@ -372,7 +372,7 @@ Merged PR #2 into `main` as `084e385` (America/Los_Angeles evening). PR #1 close
 Product work merged to `main` via [#4](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/4) (`89bda28`). Closeout on [#5](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/5).
 
 - **Results / stats** — `final_recap` on completed matches; results UI shows final-round outcome, Honor awards and personal stats delta; profile nine stats, history (10), leaderboard.
-- **Playthroughs** — Shared `tests/e2e/play/helpers.ts`. B1+B2 rematch suite passed on chrome channel 157.0.8103.50 (B1: 4 rounds / 157 s; B2: 5 rounds / 168 s; stale B1 commands → 409; history+leaderboard checked). B3 passed (5 seats / 5 rounds / 240 s, host succession). B4 passed (7 seats / 4 rounds / 207 s, mid-resolve offline). B5/B6 first shell “PASS” was invalid (`No tests found` after workspace left the closeout branch); real re-run started 2026-12-26 PT.
+- **Playthroughs** — Shared `tests/e2e/play/helpers.ts`. B1+B2 rematch suite passed on chrome channel 157.0.8103.50 (B1: 4 rounds / 157 s; B2: 5 rounds / 168 s; stale B1 commands → 409; history+leaderboard checked). B3 passed (5 seats / 5 rounds / 240 s, host succession). B4 passed (7 seats / 4 rounds / 207 s, mid-resolve offline). B5 passed (8 seats / 5 rounds / 225 s, dual-tab `CHOICE_LOCKED`). B6 first real run failed (seat-6 Shinobi resolve `innerText` timeout); play helper hardened against detached tray headings; B6 re-run pending.
 - **F12** — `tests/integration/f12.test.ts` dual 11-seat isolation with host transfer; local re-run exit 0.
 - **Sims** — Gate 6 `pnpm test:sim` exit 0 (17 passed / 370 s → 8,000 matches).
 - **Docs** — `docs/release-report.md` updated for B3/B4/sim. How-to-play PDF at `/opt/cursor/artifacts/night-of-the-ninja-how-to-play.pdf` (artifact only).
@@ -388,7 +388,8 @@ Product work merged to `main` via [#4](https://github.com/ManojBaasha/night-of-t
 | `pnpm test:play --grep B4` | Exit 0. 1 passed in 4.0 m (evidence `b4-45862c18`) |
 | `pnpm test:sim` | Exit 0. 17 passed / 370 s (8,000 matches) |
 | `pnpm exec vitest … f12.test.ts stats.test.ts` | Exit 0. 2 passed |
-| B5–B6 | Re-running on closeout branch |
+| `pnpm test:play --grep B5` | Exit 0. 1 passed in 4.7 m (evidence `b5-07c482e8`) |
+| `pnpm test:play --grep B6` | Failed once (Shinobi tray timeout); helper fix; re-run pending |
 | Hosted Auth hardening | Blocked on CLI login |
 | F13 | Pending physical devices |
 
