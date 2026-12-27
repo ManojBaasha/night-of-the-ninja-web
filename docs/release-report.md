@@ -34,7 +34,7 @@ Fill exit codes and counts as the closeout run finishes. Do not mark unrun cases
 | `pnpm test:integration` | Includes F12 dual 11-seat isolation (closeout re-run pending) |
 | `pnpm build` | Exit 0 (local `NEXT_PUBLIC_*` for play) |
 | `pnpm test:sim` | Exit 0. 17 passed in 370 s (8×1,000 seeds = 8,000 matches; Gate 6 re-run 2026-12-19 PT) |
-| `pnpm test:e2e` | Fail 1: port 3000 held. Fail 2: 20 passed / 1 failed — `/api/me` now includes M6 `stats` (expectation fixed). Full re-run in progress |
+| `pnpm test:e2e` | Exit 0. 21 passed in 3.4 m (2026-12-26 ~11:06 PM PT) after `/api/me` stats assertion fix |
 | `pnpm test:play --grep "B1\|B2"` | Exit 0. 2 passed in 5.8 m |
 | `pnpm test:play --grep B3` | Exit 0. 1 passed in 4.4 m (2026-12-19 9:07 PM PT) |
 | `pnpm test:play --grep B4` | Exit 0. 1 passed in 4.0 m (2026-12-19 9:11 PM PT) |

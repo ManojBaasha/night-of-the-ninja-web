@@ -1,6 +1,6 @@
 # Implementation handoff
 
-Current state is milestone 6 in closeout. M6 product merged via [#4](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/4) (`89bda28`); night played/passed reveal via [#6](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/6) (`75a8cf1`, live on https://moonlit.jonam.dev). Closeout on [#5](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/5): **B1–B6 browser matrix passed**, Gate 6 sim re-run passed. Hosted Auth hardening and physical F13 remain pending; `pnpm test:e2e` re-run in progress.
+Current state is milestone 6 in closeout. M6 product merged via [#4](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/4) (`89bda28`); night played/passed reveal via [#6](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/6) (`75a8cf1`, live on https://moonlit.jonam.dev). Closeout on [#5](https://github.com/ManojBaasha/night-of-the-ninja-web/pull/5): **B1–B6 browser matrix passed**, Gate 6 sim re-run passed, Gates 1–3 `pnpm test:e2e` 21/21 passed. Hosted Auth hardening and physical F13 remain pending.
 
 | Milestone | Deliverable | Entry condition |
 |---|---|---|
@@ -390,7 +390,7 @@ Product work merged to `main` via [#4](https://github.com/ManojBaasha/night-of-t
 | `pnpm exec vitest … f12.test.ts stats.test.ts` | Exit 0. 2 passed |
 | `pnpm test:play --grep B5` | Exit 0. 1 passed in 4.7 m (evidence `b5-07c482e8`) |
 | `pnpm test:play --grep B6` | Exit 0. 1 passed in 8.8 m (evidence `b6-930f026b`) |
-| `pnpm test:e2e` | Identity assertion updated for `/api/me` stats; full suite re-run in progress |
+| `pnpm test:e2e` | Exit 0. 21 passed in 3.4 m |
 | Hosted Auth hardening | Blocked on CLI login |
 | F13 | Pending physical devices |
 
